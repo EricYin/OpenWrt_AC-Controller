@@ -35,15 +35,17 @@ var callResetManagement = rpc.declare({
 	object: 'luci.ac_agent', method: 'resetManagement'
 });
 
-/* The agent's closed state set; see internal/agent/status.go. */
+/* The agent's closed state set; see internal/agent/status.go. Colors are not
+ * hardcoded here: each state maps to a semantic tone, and PAGE_STYLE resolves
+ * the tone to concrete values per light/dark host theme. */
 var STATES = {
-	managed:     { label: _('Managed'),                       color: '#2e7d32' },
-	connected:   { label: _('Connected, awaiting adoption'),  color: '#ef6c00' },
-	unreachable: { label: _('Controller unreachable'),        color: '#c62828' },
-	discovering: { label: _('No controller found'),           color: '#c62828' },
-	starting:    { label: _('Starting'),                      color: '#546e7a' },
-	stale:       { label: _('Agent not responding'),          color: '#455a64' },
-	stopped:     { label: _('Agent stopped'),                 color: '#455a64' }
+	managed:     { label: _('Managed'),                       tone: 'ok' },
+	connected:   { label: _('Connected, awaiting adoption'),  tone: 'warn' },
+	unreachable: { label: _('Controller unreachable'),        tone: 'err' },
+	discovering: { label: _('No controller found'),           tone: 'err' },
+	starting:    { label: _('Starting'),                      tone: 'muted' },
+	stale:       { label: _('Agent not responding'),          tone: 'muted' },
+	stopped:     { label: _('Agent stopped'),                 tone: 'muted' }
 };
 
 /* A status file older than three heartbeats means the process stopped writing:
@@ -118,16 +120,16 @@ function fmtTime(iso) {
  * finding: the files no longer match what was applied. */
 function configVerdict(status) {
 	if (!status)
-		return { label: _('nothing applied yet'), color: '#546e7a' };
+		return { label: _('nothing applied yet'), tone: 'muted' };
 	if (status.drift)
-		return { label: _('local drift'), color: '#ef6c00' };
+		return { label: _('local drift'), tone: 'warn' };
 	if (status.desired_rev !== status.applied_rev)
-		return { label: _('awaiting push'), color: '#3b82f6' };
+		return { label: _('awaiting push'), tone: 'info' };
 	if (status.last_error)
-		return { label: _('last apply failed'), color: '#c62828' };
+		return { label: _('last apply failed'), tone: 'err' };
 	if (!status.applied_rev)
-		return { label: _('nothing applied yet'), color: '#546e7a' };
-	return { label: _('in sync'), color: '#2e7d32' };
+		return { label: _('nothing applied yet'), tone: 'muted' };
+	return { label: _('in sync'), tone: 'ok' };
 }
 
 function fmtRev(status) {
@@ -171,11 +173,31 @@ function stateHint(state, status) {
 	}
 }
 
-function badge(text, color) {
-	return E('span', {
-		style: 'display:inline-block;padding:2px 10px;border-radius:10px;' +
-			'color:#fff;font-weight:bold;background:' + color
-	}, text);
+/* Tonal badge: the concrete colors come from CSS variables that PAGE_STYLE
+ * defines once per light/dark host theme, so the badge follows whatever LuCI
+ * theme (Bootstrap, Material, Argon light/dark, ...) it is dropped into. */
+function badge(text, tone) {
+	return E('span', { class: 'ac-badge ac-badge-' + tone }, text);
+}
+
+/* LuCI themes switch dark mode through their own settings, not necessarily the
+ * OS preference, so there is no media query to trust. Reading the computed
+ * background of the page itself works for every theme that sets one; when
+ * nothing usable is found, assume light. Re-evaluated on every poll, which
+ * makes a mid-session theme switch pick up within one interval. */
+function themeIsDark() {
+	try {
+		var nodes = [ document.body, document.documentElement ];
+		for (var i = 0; i < nodes.length; i++) {
+			var c = getComputedStyle(nodes[i]).backgroundColor;
+			var m = c && c.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?\)/);
+			if (m && (m[4] === undefined || parseFloat(m[4]) > 0)) {
+				var lum = (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) / 255;
+				return lum < 0.5;
+			}
+		}
+	} catch (e) { /* keep the light assumption */ }
+	return false;
 }
 
 function valueRow(title, value) {
@@ -186,9 +208,41 @@ function valueRow(title, value) {
 }
 
 /* Scope layout to this view: theme footer and float rules must not position
- * status actions or make long error messages widen the card. */
+ * status actions or make long error messages widen the card.
+ *
+ * Tones are resolved through CSS variables instead of literal colors: the
+ * base values target light themes, and a measured-dark host (.ac-on-dark, see
+ * themeIsDark) flips every variable to a variant that keeps WCAG-readable
+ * contrast on dark surfaces. Translucent backgrounds sit on any theme color
+ * without fighting it. */
 var PAGE_STYLE =
 	'.ac-agent-view{min-width:0;max-width:100%;}' +
+	'.ac-agent-view{--ac-ok:#1b5e20;--ac-ok-bg:rgba(46,125,50,.12);--ac-ok-bd:rgba(46,125,50,.45);' +
+	'--ac-warn:#8a5300;--ac-warn-bg:rgba(239,108,0,.14);--ac-warn-bd:rgba(239,108,0,.45);' +
+	'--ac-err:#b3261e;--ac-err-bg:rgba(198,40,40,.12);--ac-err-bd:rgba(198,40,40,.45);' +
+	'--ac-info:#1e4e8c;--ac-info-bg:rgba(59,130,246,.12);--ac-info-bd:rgba(59,130,246,.45);' +
+	'--ac-muted:#455a64;--ac-muted-bg:rgba(84,110,122,.14);--ac-muted-bd:rgba(84,110,122,.4);' +
+	'--ac-danger:#c62828;}' +
+	'.ac-agent-view.ac-on-dark{--ac-ok:#7bd88f;--ac-ok-bg:rgba(61,220,151,.16);--ac-ok-bd:rgba(61,220,151,.45);' +
+	'--ac-warn:#f5b544;--ac-warn-bg:rgba(245,181,68,.16);--ac-warn-bd:rgba(245,181,68,.45);' +
+	'--ac-err:#ff8a80;--ac-err-bg:rgba(255,122,122,.16);--ac-err-bd:rgba(255,122,122,.45);' +
+	'--ac-info:#8ab8ff;--ac-info-bg:rgba(91,156,255,.16);--ac-info-bd:rgba(91,156,255,.45);' +
+	'--ac-muted:#a7b6bd;--ac-muted-bg:rgba(167,182,189,.16);--ac-muted-bd:rgba(167,182,189,.4);' +
+	'--ac-danger:#e05252;}' +
+	'.ac-agent-view .ac-badge{display:inline-block;padding:2px 10px;border-radius:10px;' +
+	'font-weight:bold;border:1px solid transparent;}' +
+	'.ac-agent-view .ac-badge-ok{color:var(--ac-ok);background:var(--ac-ok-bg);border-color:var(--ac-ok-bd);}' +
+	'.ac-agent-view .ac-badge-warn{color:var(--ac-warn);background:var(--ac-warn-bg);border-color:var(--ac-warn-bd);}' +
+	'.ac-agent-view .ac-badge-err{color:var(--ac-err);background:var(--ac-err-bg);border-color:var(--ac-err-bd);}' +
+	'.ac-agent-view .ac-badge-info{color:var(--ac-info);background:var(--ac-info-bg);border-color:var(--ac-info-bd);}' +
+	'.ac-agent-view .ac-badge-muted{color:var(--ac-muted);background:var(--ac-muted-bg);border-color:var(--ac-muted-bd);}' +
+	/* Destructive actions keep their red identity on every theme; themes that
+	 * already paint cbi-button-negative red just get the same red twice. The
+	 * unprefixed rule covers ui.showModal() dialogs, which are mounted on
+	 * document.body and therefore outside .ac-agent-view; #c62828 with white
+	 * text passes AA on both light and dark modal surfaces. */
+	'.ac-danger{background:#c62828!important;border-color:#c62828!important;color:#fff!important;}' +
+	'.ac-agent-view .ac-danger{background:var(--ac-danger)!important;border-color:var(--ac-danger)!important;color:#fff!important;}' +
 	'.ac-agent-view .ac-status-content{padding:16px 20px 20px;min-width:0;}' +
 	'.ac-agent-view .ac-status-row{display:grid;grid-template-columns:10rem minmax(0,1fr);gap:8px 16px;padding:10px 0;}' +
 	'.ac-agent-view .ac-status-label{opacity:.75;}' +
@@ -215,7 +269,9 @@ return view.extend({
 		var self = this;
 
 		this.data = res.data || {};
-		this.card = E('div', { class: 'cbi-section' });
+		/* The live region lives on the persistent card; combined with the
+		 * diff-guard in fillCard it announces real state changes only. */
+		this.card = E('div', { class: 'cbi-section', 'aria-live': 'polite' });
 
 		/* The heading is rendered above the status card instead of by form.Map:
 		 * the page order is title, status, settings. A map title would land
@@ -356,6 +412,7 @@ return view.extend({
 				self.card,
 				formNode
 			]);
+			self.root = wrapper;
 
 			if (!frameworkFooter)
 				wrapper.appendChild(E('div', { class: 'cbi-page-actions' }, [
@@ -412,15 +469,36 @@ return view.extend({
 		var state = effectiveState(data);
 		var meta = STATES[state] || STATES.starting;
 
-		while (this.card.firstChild)
-			this.card.removeChild(this.card.firstChild);
+		/* Dark LuCI themes (Argon dark, Material dark, ...) are a user setting,
+		 * not necessarily an OS preference, so measure instead of guessing. */
+		if (this.root)
+			this.root.classList.toggle('ac-on-dark', themeIsDark());
 
-		this.card.appendChild(E('h3', {}, _('Control status')));
+		/* Build the next card detached, then swap only when the markup really
+		 * changed: rebuilding on every poll tick steals text selections and
+		 * hover states from under the pointer even when nothing happened. The
+		 * aria-live region on the persistent card then only speaks real
+		 * state transitions, not the heartbeat cadence. */
+		var card = E('div', { class: 'cbi-section' });
+		this.renderStatus(card, data, state, meta);
+
+		if (card.innerHTML !== this.card.innerHTML) {
+			while (this.card.firstChild)
+				this.card.removeChild(this.card.firstChild);
+			while (card.firstChild)
+				this.card.appendChild(card.firstChild);
+		}
+	},
+
+	renderStatus: function(card, data, state, meta) {
+		var status = data && data.status;
+
+		card.appendChild(E('h3', {}, _('Control status')));
 		var content = E('div', { class: 'ac-status-content' });
-		this.card.appendChild(content);
+		card.appendChild(content);
 
 		content.appendChild(valueRow(_('Status'), [
-			badge(meta.label, meta.color),
+			badge(meta.label, meta.tone),
 			E('div', { style: 'margin-top:6px;max-width:52em' }, stateHint(state, status))
 		]));
 
@@ -435,7 +513,7 @@ return view.extend({
 
 			var verdict = configVerdict(status);
 			content.appendChild(valueRow(_('Configuration'), [
-				badge(verdict.label, verdict.color),
+				badge(verdict.label, verdict.tone),
 				status.applied_rev || status.desired_rev
 					? E('div', { style: 'margin-top:6px' }, fmtRev(status)) : ''
 			]));
@@ -522,8 +600,7 @@ return view.extend({
 			}, _('Restart agent')),
 			E('button', {
 				type: 'button',
-				class: 'btn cbi-button cbi-button-negative ac-reset-action',
-				style: 'background:#c62828;border-color:#c62828;color:#fff',
+				class: 'btn cbi-button cbi-button-negative ac-reset-action ac-danger',
 				click: ui.createHandlerFn(this, 'handleResetManagement')
 			}, _('Reset management'))
 		].forEach(function(button) { actions.appendChild(button); });
@@ -550,10 +627,10 @@ return view.extend({
 
 	handleResetManagement: function() {
 		/* The confirmation carries the same red as the trigger: a destructive
-		 * action must read as one before and after the click. */
+		 * action must read as one before and after the click. The color comes
+		 * from the theme variables, so the modal matches the host theme too. */
 		var submit = E('button', {
-			class: 'btn cbi-button cbi-button-negative',
-			style: 'background:#c62828;border-color:#c62828;color:#fff',
+			class: 'btn cbi-button cbi-button-negative ac-danger',
 			type: 'button'
 		}, _('Reset management'));
 		var cancel = E('button', { class: 'btn cbi-button', type: 'button', click: ui.hideModal }, _('Cancel'));
