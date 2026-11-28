@@ -261,9 +261,23 @@ func (a *Applier) Apply(ctx context.Context, m bundle.Manifest, files map[string
 
 	// After a network change, the bridge VLAN devices are rebuilt asynchronously.
 	// hostapd must not be asked to start until they are back.
+	//
+	// A reload is not enough when vlan_filtering toggles on an existing bridge:
+	// netifd leaves every interface built on br-lan.N at NO_DEVICE and a second
+	// reload does not help. Reproduced on an XR1710G moving from the flat AP
+	// bridge to the controller's VLAN fabric: br-lan.3/4/5 never appeared, so the
+	// BSSes would have been attached to missing devices. A full restart recreates
+	// the bridge and its VLAN devices. Only this one-time transition pays the
+	// brief link blip; every later apply still uses a reload.
 	if networkChanged {
-		if _, err := a.Runner.Run(ctx, "ubus", "call", "network", "reload"); err != nil {
-			return res, fmt.Errorf("apply: network reload failed: %w", err)
+		cmd := []string{"ubus", "call", "network", "reload"}
+		verb := "reload"
+		if ucimerge.VLANFilteringChanged(curNetwork, mergedNetwork) {
+			cmd = []string{"/etc/init.d/network", "restart"}
+			verb = "restart"
+		}
+		if _, err := a.Runner.Run(ctx, cmd[0], cmd[1:]...); err != nil {
+			return res, fmt.Errorf("apply: network %s failed: %w", verb, err)
 		}
 		if err := a.waitForNetdevs(ctx, ucimerge.Netdevs(mergedNetwork)); err != nil {
 			return res, fmt.Errorf("apply: %w", err)

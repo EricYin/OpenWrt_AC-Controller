@@ -595,3 +595,40 @@ config interface 'ac_mgmt'
 		t.Errorf("ManagementInterfaces = %v, want %v", got, want)
 	}
 }
+
+// A flat bridge gaining vlan_filtering is the one transition netifd's reload
+// path cannot complete; the agent must see it and use a full network restart.
+func TestVLANFilteringChanged(t *testing.T) {
+	flat := `config device 'ac_bridge'
+	option name 'br-lan'
+	option type 'bridge'
+	option vlan_filtering '0'
+
+config device 'guest'
+	option name 'br-guest'
+	option type 'bridge'
+`
+	vlan := `config device 'ac_bridge'
+	option name 'br-lan'
+	option type 'bridge'
+	option vlan_filtering '1'
+
+config device 'guest'
+	option name 'br-guest'
+	option type 'bridge'
+`
+	if !VLANFilteringChanged(flat, vlan) {
+		t.Error("vlan_filtering 0 -> 1 not reported")
+	}
+	if VLANFilteringChanged(vlan, vlan+"\n") {
+		t.Error("trailing newline reported as a change")
+	}
+	if !VLANFilteringChanged(vlan, "") {
+		t.Error("bridge removed not reported as a change")
+	}
+
+	got := BridgeVLANFiltering(vlan)
+	if !got["br-lan"] || got["br-guest"] {
+		t.Errorf("BridgeVLANFiltering = %v", got)
+	}
+}

@@ -308,6 +308,53 @@ func bridgePorts(f File) map[string]bool {
 	return ports
 }
 
+// BridgeVLANFiltering reports, for every bridge device in the file, whether
+// bridge VLAN filtering is enabled. A missing option counts as disabled, which
+// is what netifd does.
+//
+// The agent uses this to tell an ordinary reload apart from a flat-bridge to
+// VLAN-bridge transition. `ubus call network reload` cannot rebuild the bridge
+// VLAN devices for the latter: the interfaces built on br-lan.N stay NO_DEVICE
+// and never recover, so a following `wifi reload` attaches their BSSes to
+// devices that do not exist. Observed on a flat-bridge XR1710G receiving its
+// first VLAN template: reload left br-lan.3/4/5 missing even after a second
+// reload, while a full network restart created all of them.
+func BridgeVLANFiltering(content string) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range Parse(content).Sections {
+		if s.Type != "device" || s.option("type") != "bridge" {
+			continue
+		}
+		name := s.option("name")
+		if name == "" {
+			continue
+		}
+		switch s.option("vlan_filtering") {
+		case "1", "true", "yes", "on":
+			out[name] = true
+		default:
+			out[name] = false
+		}
+	}
+	return out
+}
+
+// VLANFilteringChanged reports whether any bridge switched its vlan_filtering
+// setting between two revisions of /etc/config/network.
+func VLANFilteringChanged(before, after string) bool {
+	b := BridgeVLANFiltering(before)
+	a := BridgeVLANFiltering(after)
+	if len(b) != len(a) {
+		return true
+	}
+	for name, on := range a {
+		if prev, ok := b[name]; !ok || prev != on {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate checks that a rendered file is structurally sane before it is written
 // to the device: every ac_ section must have a name, and names must be unique.
 // A duplicate name would silently shadow a BSS at apply time.
