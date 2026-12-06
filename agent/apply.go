@@ -121,6 +121,9 @@ func (a *Applier) Apply(ctx context.Context, m bundle.Manifest, files map[string
 	if err != nil {
 		return ApplyResult{}, err
 	}
+	if err := validateWirelessRadioLayout(curWireless, string(wireless)); err != nil {
+		return ApplyResult{}, fmt.Errorf("apply: %w", err)
+	}
 	curNetwork, err := readFileOrEmpty(filepath.Join(a.ConfigDir, "network"))
 	if err != nil {
 		return ApplyResult{}, err
@@ -354,6 +357,40 @@ func (a *Applier) Apply(ctx context.Context, m bundle.Manifest, files map[string
 
 	a.Log.Info("revision applied", "rev", m.Rev, "files", res.Files, "bss", len(expected), "backup", backupDir)
 	return res, nil
+}
+
+// validateWirelessRadioLayout rejects a template whose fixed radio names map
+// a band onto a different local hardware radio. Applying that file would
+// replace working wifi-device sections and can leave every BSS down.
+func validateWirelessRadioLayout(existing, incoming string) error {
+	localBands := make(map[string]string)
+	for _, section := range ucimerge.Parse(existing).Sections {
+		if section.Type == "wifi-device" && section.Name != "" {
+			localBands[section.Name] = sectionUCIOption(section, "band")
+		}
+	}
+	for _, section := range ucimerge.Parse(incoming).Sections {
+		if section.Type != "wifi-device" || section.Name == "" {
+			continue
+		}
+		localBand := localBands[section.Name]
+		desiredBand := sectionUCIOption(section, "band")
+		if localBand != "" && desiredBand != "" && localBand != desiredBand {
+			return fmt.Errorf("radio layout is incompatible: %s is configured for %s but the template assigns %s", section.Name, localBand, desiredBand)
+		}
+	}
+	return nil
+}
+
+func sectionUCIOption(section ucimerge.Section, key string) string {
+	prefix := "option " + key + " "
+	for _, line := range section.Lines {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, prefix) {
+			return strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, prefix)), "'\"")
+		}
+	}
+	return ""
 }
 
 // validateStagedUCI uses the device's parser without changing live UCI state.

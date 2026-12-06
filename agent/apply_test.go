@@ -238,6 +238,24 @@ func TestApplyWritesMergedConfigAndVerifiesHealth(t *testing.T) {
 	}
 }
 
+func TestApplyRejectsMismatchedRadioLayoutBeforeWrite(t *testing.T) {
+	f := newApplyFixture(t)
+	original := f.read(t, "wireless")
+	files := packageFiles()
+	files["wireless"] = []byte(strings.Replace(string(files["wireless"]), "option band '2g'", "option band '5g'", 1))
+
+	_, err := f.applier.Apply(context.Background(), bundle.Manifest{Rev: 2}, files)
+	if err == nil || !strings.Contains(err.Error(), "radio layout is incompatible") {
+		t.Fatalf("apply error = %v, want incompatible radio layout", err)
+	}
+	if got := f.read(t, "wireless"); got != original {
+		t.Fatalf("wireless config changed after rejected apply:\n%s", got)
+	}
+	if calls := f.runner.Calls(); len(calls) != 0 {
+		t.Errorf("commands ran before rejecting incompatible layout: %v", calls)
+	}
+}
+
 // Turning vlan_filtering on for an existing bridge is the one transition
 // netifd's reload path cannot complete: br-lan.N stays NO_DEVICE, and the
 // following wifi reload attaches BSSes to devices that do not exist. The apply
