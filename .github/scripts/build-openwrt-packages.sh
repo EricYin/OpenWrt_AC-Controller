@@ -6,7 +6,7 @@
 #     -v <repo>/agent/openwrt:/feed:ro \
 #     -v <repo>/.github/scripts:/scripts:ro \
 #     -v <artifacts>:/artifacts \
-#     -e SDK_TAG -e REQUIRED_GO -e BUILD_CONTROLLER \
+#     -e SDK_TAG -e BUILD_CONTROLLER \
 #     ghcr.io/openwrt/sdk:<tag> /scripts/build-openwrt-packages.sh
 #
 # The whole repository is deliberately NOT mounted as the feed: agent/openwrt
@@ -66,23 +66,6 @@ echo "::group::feeds update / install"
 ./scripts/feeds install -p ac_agent -f -a
 echo "::endgroup::"
 
-echo "::group::Go toolchain compatibility"
-# The pinned source archive can declare an older Go than the release workflow.
-# Select the workflow's toolchain explicitly so Go can fetch it from the module
-# proxy even when the archive's go.mod would allow the SDK's bundled version.
-go_toolchain=auto
-if [ -n "${REQUIRED_GO:-}" ]; then
-    go_toolchain="go${REQUIRED_GO}"
-fi
-golang_mk=feeds/packages/lang/golang/golang-package.mk
-if [ -f "$golang_mk" ] && grep -q 'GOTOOLCHAIN=local' "$golang_mk"; then
-    sed -i "s/GOTOOLCHAIN=local/GOTOOLCHAIN=$go_toolchain/" "$golang_mk"
-else
-    export GOTOOLCHAIN="$go_toolchain"
-fi
-echo "::notice::$SDK_TAG: GOTOOLCHAIN=$go_toolchain"
-echo "::endgroup::"
-
 echo "::group::Build packages"
 make defconfig
 # CONFIG_SIGNED_PACKAGES= keeps the packages unsigned: installing them from a
@@ -97,16 +80,12 @@ echo "::endgroup::"
 
 echo "::group::Collect packages"
 mkdir -p bin /artifacts
-# An explicit whitelist, not a "*ac-*" glob: the SDK tree also builds luac-*
-# (a dependency pulled in by the LuCI feed), and "luac-" matches the glob —
-# v0.7.5's Release shipped luac-5.1.5-r11.apk because of it. Name the four
-# packages this repo actually produces instead; luci.mk also emits
-# luci-i18n-ac-agent-zh-cn, covered by the luci-i18n-ac-agent prefix.
+# Collect the four release packages. The SDK also builds their dependencies.
 find bin -type f \( -name '*.ipk' -o -name '*.apk' \) \( \
-    -name 'ac-agent-*' -o \
-    -name 'ac-controller-*' -o \
-    -name 'luci-app-ac-agent-*' -o \
-    -name 'luci-i18n-ac-agent-*' \) \
+    -name 'ac-agent[-_][0-9]*' -o \
+    -name 'ac-controller[-_][0-9]*' -o \
+    -name 'luci-app-ac-agent[-_][0-9]*' -o \
+    -name 'luci-i18n-ac-agent-zh-cn[-_][0-9]*' \) \
     -exec cp -f {} /artifacts/ \;
 count=$(find /artifacts -maxdepth 1 -type f \( -name '*.ipk' -o -name '*.apk' \) | wc -l)
 if [ "$count" -eq 0 ]; then

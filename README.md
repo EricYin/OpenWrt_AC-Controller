@@ -170,7 +170,7 @@ compose 只列出 4 个常用部署项。下表是**全部**可用变量与内�
 docker compose pull && docker compose up -d
 ```
 
-`latest` 是滚动标签，main 分支每次推送由 CI 更新；compose 里带 `pull_policy: always`，所以单跑 `docker compose up -d` 也会先拉取最新镜像，不必记两条命令（容器重启不拉取，断网时已有镜像照常运行）。想钉版本可用 `naoki66/openwrt_ac-controller:v0.5.1` 这类发布标签，或用 `sha-<短commit>` 标签回溯到具体构建。
+`latest` 随正式版本发布更新。Compose 使用 `pull_policy: always`，执行 `docker compose up -d` 时会先拉取镜像。需要固定版本时，可使用 `naoki66/openwrt_ac-controller:v0.8.0`。
 
 ## 8. 在 AP 上安装 agent
 
@@ -184,14 +184,21 @@ docker compose pull && docker compose up -d
 
 ### 方式 B：从 OpenWrt feed 编译 ipk/apk
 
-```sh
+在 OpenWrt 源码树的 `feeds.conf` 中加入：
+
+```text
 src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Controller.git
+```
+
+```sh
 ./scripts/feeds update ac_agent
-./scripts/feeds install ac-agent luci-app-ac-agent
+./scripts/feeds install -p ac_agent ac-agent luci-app-ac-agent
 # menuconfig 选中后编译，把生成的包装到 AP
 ```
 
 `ac-agent` 和 `ac-controller` 共用 Release 发布的源码归档。Makefile 固定源码提交与 SHA-256，OpenWrt 在解包前验证校验值。Release 的 `build-info.txt` 同时记录 Go 源码提交和打包配置提交。
+
+已有构建目录可重新运行 `./scripts/feeds update ac_agent`，再编译所选软件包或固件。Go 软件包会选用 1.27.4，旧 SDK 首次构建时需预先提供该工具链，或允许访问 Go 模块代理及校验服务。
 
 ### 方式 C：从 Releases 下载 ipk / apk 安装
 
@@ -199,9 +206,9 @@ src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Cont
 
 | 包 | 版本 | 源码 | 内容 |
 |---|---|---|---|
-| `ac-agent` | `0.3.2-r1` | 固定提交 | Agent 本体、procd init 脚本、`/etc/config/ac` |
-| `luci-app-ac-agent` | `1.0.0-r10` | 随 Release 标签 | LuCI 设置页与 `luci-i18n-ac-agent-zh-cn` 中文语言包 |
-| `ac-controller` | `0.2.2-r1` | 固定提交 | OpenWrt 上的 AC 本机包，见第 5 节 |
+| `ac-agent` | `0.8.0-r1` | 固定提交 | Agent 本体、procd init 脚本、`/etc/config/ac` |
+| `luci-app-ac-agent`、`luci-i18n-ac-agent-zh-cn` | `1.0.1-r1` | 随 Release 标签 | LuCI 设置页与中文语言包 |
+| `ac-controller` | `0.8.0-r1` | 固定提交 | OpenWrt 上的 AC 本机包，见第 5 节 |
 
 默认只发布 `25.12.6` 的 `.apk`，架构为 `aarch64_cortex-a53`；`x86_64`、`mipsel_24kc` 和 24.10 的 `.ipk` 已从默认矩阵移除。需要其它架构或 `.ipk` 时，手动运行 [OpenWrt Packages 工作流](https://github.com/naoki66/OpenWrt_AC-Controller/actions/workflows/openwrt-packages.yml) 并修改 `targets` 输入即可。每个 Release 还附带 `build-info.txt`（源码 commit、Go 版本、SDK 标签清单）与 `SHA256SUMS`。
 
@@ -335,7 +342,7 @@ curl -s -b ac.jar http://<AC_IP>:8090/api/v1/devices
 
 ## 13. 版本与发布
 
-- 语义化标签 `vX.Y.Z` → 同名镜像 tag；`latest` 为滚动标签，`sha-<短commit>` 便于回溯。
+- 正式标签 `vX.Y.Z` 发布同名镜像，并更新 `latest`。
 - 实际运行版本以 `GET /api/v1/health` 的 `version` / `commit` 字段，或 `ac version` 为准。
 - 变更与升级说明见 [修改记录](CHANGELOG.md)。
 - 发布记录见 [Releases](https://github.com/naoki66/OpenWrt_AC-Controller/releases)，标签见 [Tags](https://github.com/naoki66/OpenWrt_AC-Controller/tags)。

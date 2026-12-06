@@ -21,8 +21,10 @@ include $(TOPDIR)/rules.mk
 LUCI_TITLE:=AC controller agent status
 LUCI_DESCRIPTION:=Shows whether this access point is under the control of an AC controller, how it reaches it, and lets the operator set the uplink address and the boot behaviour.
 LUCI_DEPENDS:=+luci-base +rpcd +ac-agent
-PKG_VERSION:=1.0.0
-PKG_RELEASE:=10
+PKG_VERSION:=1.0.1
+PKG_RELEASE:=1
+# Give the app and its generated translations the same version in every feed checkout.
+PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)
 PKG_LICENSE:=MIT
 
 include $(TOPDIR)/feeds/luci/luci.mk

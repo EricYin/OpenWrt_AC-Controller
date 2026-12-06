@@ -167,7 +167,7 @@ Data lives in the host `data/` directory and survives container recreation.
 docker compose pull && docker compose up -d
 ```
 
-`latest` is a rolling tag. Pin a release tag such as `naoki66/openwrt_ac-controller:v0.5.1`, or use a `sha-<short-commit>` tag to trace back to a specific build, when you need reproducibility.
+`latest` updates with stable releases. Pin a release tag such as `naoki66/openwrt_ac-controller:v0.8.0` for reproducible deployments.
 
 ## 8. Install the AP agent
 
@@ -181,14 +181,21 @@ For the Brightspeed/Gemtek XR1710G: the [ImmortalWrt firmware releases](https://
 
 ### Option B: Build ipk/apk from the OpenWrt feed
 
-```sh
+Add this line to `feeds.conf` in the OpenWrt source tree.
+
+```text
 src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Controller.git
+```
+
+```sh
 ./scripts/feeds update ac_agent
-./scripts/feeds install ac-agent luci-app-ac-agent
+./scripts/feeds install -p ac_agent ac-agent luci-app-ac-agent
 # select the packages in menuconfig, build, then install on the AP
 ```
 
 `ac-agent` and `ac-controller` share the source archive published with the Release. Their Makefiles pin the source commit and SHA-256, and OpenWrt verifies the checksum before unpacking. The Release's `build-info.txt` records both the Go source commit and the packaging commit.
+
+In an existing build tree, rerun `./scripts/feeds update ac_agent` and rebuild the selected packages or firmware. The Go packages select Go 1.27.4. Older SDKs need that toolchain preinstalled or access to a Go module proxy and checksum service on the first build.
 
 ### Option C: Download ipk/apk packages from Releases
 
@@ -196,9 +203,9 @@ src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Cont
 
 | Package | Version | Source | Contents |
 |---|---|---|---|
-| `ac-agent` | `0.3.2-r1` | Pinned commit | Agent binary, procd init script, `/etc/config/ac` |
-| `luci-app-ac-agent` | `1.0.0-r10` | Release tag | LuCI page and the `luci-i18n-ac-agent-zh-cn` catalogue |
-| `ac-controller` | `0.2.2-r1` | Pinned commit | Controller package for OpenWrt, see section 5 |
+| `ac-agent` | `0.8.0-r1` | Pinned commit | Agent binary, procd init script, `/etc/config/ac` |
+| `luci-app-ac-agent`, `luci-i18n-ac-agent-zh-cn` | `1.0.1-r1` | Release tag | LuCI page and Chinese translation catalogue |
+| `ac-controller` | `0.8.0-r1` | Pinned commit | Controller package for OpenWrt, see section 5 |
 
 The default matrix publishes only `25.12.6` `.apk` for `aarch64_cortex-a53`; `x86_64`, `mipsel_24kc` and all 24.10 `.ipk` targets have been dropped. For other architectures or `.ipk`, run the [OpenWrt Packages workflow](https://github.com/naoki66/OpenWrt_AC-Controller/actions/workflows/openwrt-packages.yml) manually and edit the `targets` input. Every Release also carries `build-info.txt` (source commit, Go version, SDK tag list) and `SHA256SUMS`.
 
@@ -323,7 +330,7 @@ See [`controller/internal/api/server.go`](controller/internal/api/server.go) for
 
 ## 13. Versioning & releases
 
-- A semantic tag `vX.Y.Z` maps to an image tag of the same name; `latest` rolls, and `sha-<short-commit>` lets you pin a build.
+- A stable tag `vX.Y.Z` publishes the matching image and updates `latest`.
 - Always trust `health.version` / `health.commit` from `GET /api/v1/health`, or `ac version`, over the image tag.
 - See the [changelog](CHANGELOG.md) for changes and upgrade notes.
 - See [Releases](https://github.com/naoki66/OpenWrt_AC-Controller/releases) and [Tags](https://github.com/naoki66/OpenWrt_AC-Controller/tags).

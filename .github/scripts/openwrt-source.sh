@@ -30,6 +30,14 @@ archive=$output/$name.tar.gz
 # not change the archive. gzip -n omits its timestamp and input file name.
 git -c core.abbrev=12 archive --format=tar --prefix="$name/" "$commit" | gzip -n -9 > "$archive"
 if [ -n "$expected_hash" ]; then
+    required_go=$(git show "$commit:go.mod" | sed -n 's/^go //p')
+    for makefile in "$agent" "$controller"; do
+        if [ -z "$required_go" ] ||
+            [ "$(sed -n 's/^GO_PKG_BUILD_VARS.* GOTOOLCHAIN=go//p' "$makefile")" != "$required_go" ]; then
+            echo "$makefile must select Go $required_go from the pinned source's go.mod" >&2
+            exit 1
+        fi
+    done
     printf '%s  %s\n' "$expected_hash" "$archive" | sha256sum -c -
 else
     sha256sum "$archive"

@@ -12,23 +12,21 @@
 #
 # The release archive is shared with ac-controller and verified before unpacking.
 #
-# This package needs the packages feed for golang-package.mk, and the buildroot's
-# Go must satisfy the go directive in go.mod. Older SDKs ship an older Go and
-# set GOTOOLCHAIN=local; the release workflow relaxes that in its SDK container.
+# This package needs the packages feed for golang-package.mk.
 
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ac-agent
-PKG_VERSION:=0.3.2
+PKG_VERSION:=0.8.0
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=naoki66 <naoki66@163.com>
 
-PKG_SOURCE_VERSION:=63eb2e5f77421833e3d5ce423d4e9d1e78fe9a5e
+PKG_SOURCE_VERSION:=35fe442ea4e739b110c5a10fbd254ae1a3278eb1
 PKG_SOURCE:=openwrt-ac-controller-$(PKG_SOURCE_VERSION).tar.gz
-PKG_SOURCE_URL:=https://github.com/naoki66/OpenWrt_AC-Controller/releases/download/v0.7.9
-PKG_HASH:=cfe31c52bca8dde8fd319abf3f62bd39e0ca09e291be362c37e6b23d67f9e3d6
+PKG_SOURCE_URL:=https://github.com/naoki66/OpenWrt_AC-Controller/releases/download/v0.8.0
+PKG_HASH:=2dc7814dbba1e05ca1817bd837d8d87d1ff42d62a5b476e958ec4442fd4e3571
 UNPACK_CMD=gzip -dc $(DL_DIR)/$(PKG_SOURCE) | $(TAR) -xf - --strip-components=1 -C $(1)
 
 PKG_BUILD_DEPENDS:=golang/host
@@ -45,6 +43,9 @@ endif
 
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
+
+# Override the SDK's GOTOOLCHAIN=local for this package. Match the pinned go.mod.
+GO_PKG_BUILD_VARS := $(filter-out GOTOOLCHAIN=%,$(GO_PKG_BUILD_VARS)) GOTOOLCHAIN=go1.27.4
 
 define Package/ac-agent
   SECTION:=net

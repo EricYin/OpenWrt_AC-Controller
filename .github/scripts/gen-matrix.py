@@ -8,15 +8,19 @@ GitHub Actions matrix JSON to stdout. OpenWrt 24.10 and older produce .ipk;
 
 import json
 import os
+import re
 import sys
 
-targets = [t.strip() for t in os.environ.get("TARGETS", "").split(",") if t.strip()]
+targets = dict.fromkeys(t.strip() for t in os.environ.get("TARGETS", "").split(",") if t.strip())
 if not targets:
     print("::error::No SDK targets configured", file=sys.stderr)
     sys.exit(1)
 
 items = []
 for tag in targets:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*-[A-Za-z0-9][A-Za-z0-9_.]*", tag):
+        print("::error::Expected SDK targets in <arch>-<release> format", file=sys.stderr)
+        sys.exit(1)
     release = tag.rsplit("-", 1)[-1]
     head = release.split(".")[0]
     # Non-numeric heads (SNAPSHOT / main) are rolling builds and use apk.

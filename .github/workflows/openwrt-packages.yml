@@ -5,31 +5,19 @@ name: OpenWrt Packages (apk to Releases)
 # them to a GitHub Release. This is what README section 8 "option C" downloads.
 #
 # Triggers:
-#   push tag v*        -> build and publish to that tag's Release
-#   workflow_dispatch  -> publish=none only builds and keeps the artifacts;
-#                         publish=release also needs release_tag
+#   push tag vX.Y.Z    -> build and publish to that tag's Release
+#   workflow_dispatch  -> build selected SDK targets and retain their packages
 #
 # SDK tags are "<arch>-<release>" from ghcr.io/openwrt/sdk (full tag list at
 # https://github.com/openwrt/docker/pkgs/container/sdk). OpenWrt 24.10 and
 # older produce .ipk (opkg); 25.12 and snapshots produce .apk.
 #
-# The default matrix builds only 25.12.6 .apk for aarch64_cortex-a53.
-# x86_64, mipsel_24kc and all .ipk targets were dropped: the 24.10 SDKs cannot
-# clone the source from inside the container, and mipsel_24kc fails with MIPS
-# assembly errors in the CGO build. All of them remain supported by
-# gen-matrix.py: run manually with a custom `targets` input.
+# Releases build 25.12.6 .apk for aarch64_cortex-a53.
 #
 # The Go packages share an archive generated from their pinned source commit.
 # CI verifies the archive before seeding it into the SDK's download cache.
 #
-# The build script selects the toolchain declared in the workflow checkout's
-# go.mod, including when the pinned source archive declares an older version.
-# The SDK container needs access to proxy.golang.org to fetch that toolchain.
-#
-# Runner and action runtimes are pinned: ubuntu-24.04 (ubuntu-latest is
-# migrating to Ubuntu 26) and Node 24 runtimes for every action. Note that
-# upload-artifact only moved to Node 24 at v6 and download-artifact at v7;
-# v5 of both still declares node20.
+# Both Go package Makefiles select the toolchain used for feed and CI builds.
 
 on:
   workflow_dispatch:
@@ -39,33 +27,17 @@ on:
         required: true
         default: 'aarch64_cortex-a53-25.12.6'
         type: string
-      publish:
-        description: 'Attach assets to a Release (none = build only)'
-        required: true
-        default: 'none'
-        type: choice
-        options:
-          - none
-          - release
-      release_tag:
-        description: 'Target Release tag when publish=release (e.g. v0.5.2)'
-        required: false
-        default: ''
-        type: string
       build_controller:
         description: 'Also build the ac-controller package'
         required: true
-        default: 'true'
-        type: choice
-        options:
-          - 'false'
-          - 'true'
+        default: true
+        type: boolean
   push:
     tags:
-      - 'v*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: openwrt-packages-${{ github.ref }}
@@ -76,8 +48,6 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
-      release_tag: ${{ steps.gen.outputs.release_tag }}
-      publish: ${{ steps.gen.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
 
@@ -85,8 +55,6 @@ jobs:
         id: gen
         env:
           INPUT_TARGETS: ${{ inputs.targets }}
-          INPUT_PUBLISH: ${{ inputs.publish }}
-          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
           DEFAULT_TARGETS: 'aarch64_cortex-a53-25.12.6'
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TARGETS" ]; then
@@ -98,21 +66,11 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "Targets: $targets"
 
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            echo "release_tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "release_tag=$INPUT_RELEASE_TAG" >> "$GITHUB_OUTPUT"
-            if [ "$INPUT_PUBLISH" = "release" ] && [ -n "$INPUT_RELEASE_TAG" ]; then
-              echo "publish=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "publish=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-
   build:
     needs: prepare
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     name: ${{ matrix.sdk }} (${{ matrix.format }})
     strategy:
       fail-fast: false
@@ -122,155 +80,121 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Read the Go version required by go.mod
-        id: go
-        run: echo "version=$(sed -n 's/^go //p' go.mod | head -n 1)" >> "$GITHUB_OUTPUT"
-
-      - name: Pull OpenWrt SDK
-        run: docker pull "ghcr.io/openwrt/sdk:${{ matrix.sdk }}"
-
       - name: Verify and seed the pinned source archive
         run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            for package in ac-agent ac-controller; do
+              makefile="agent/openwrt/$package/Makefile"
+              version=$(sed -n 's/^PKG_VERSION:=//p' "$makefile")
+              url=$(sed -n 's/^PKG_SOURCE_URL:=//p' "$makefile")
+              if [ "v$version" != "$GITHUB_REF_NAME" ] ||
+                 [ "$url" != "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" ]; then
+                echo "::error::$package version and source URL must match $GITHUB_REF_NAME"
+                exit 1
+              fi
+            done
+          fi
           bash .github/scripts/openwrt-source.sh "$GITHUB_WORKSPACE/dl-seed"
 
       - name: Prepare artifact directory
-        # The official SDK container runs as uid 1000. Without this chown the
-        # /artifacts bind mount is not writable inside the container and the
-        # build script's `cp` fails with "Permission denied" even though the
-        # .apk files were produced successfully.
+        env:
+          SDK_TARGET: ${{ matrix.sdk }}
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/out/${{ matrix.sdk }}"
-          sudo chown -R 1000:1000 "$GITHUB_WORKSPACE/out/${{ matrix.sdk }}"
+          mkdir -p "out/$SDK_TARGET"
+          sudo chown 1000:1000 "out/$SDK_TARGET"
 
       - name: Build packages in the SDK container
         env:
           SDK_TAG: ${{ matrix.sdk }}
-          REQUIRED_GO: ${{ steps.go.outputs.version }}
-          BUILD_CONTROLLER: ${{ github.event_name == 'push' || inputs.build_controller == 'true' }}
+          BUILD_CONTROLLER: ${{ github.event_name == 'push' || inputs.build_controller }}
         run: |
           docker run --rm \
             --entrypoint /bin/bash \
-            -e SDK_TAG -e REQUIRED_GO -e BUILD_CONTROLLER \
+            -e SDK_TAG -e BUILD_CONTROLLER \
             -v "$GITHUB_WORKSPACE/agent/openwrt:/feed:ro" \
             -v "$GITHUB_WORKSPACE/.github/scripts:/scripts:ro" \
             -v "$GITHUB_WORKSPACE/dl-seed:/dl:ro" \
-            -v "$GITHUB_WORKSPACE/out/${{ matrix.sdk }}:/artifacts" \
-            "ghcr.io/openwrt/sdk:${{ matrix.sdk }}" \
+            -v "$GITHUB_WORKSPACE/out/$SDK_TAG:/artifacts" \
+            "ghcr.io/openwrt/sdk:$SDK_TAG" \
             /scripts/build-openwrt-packages.sh
 
       - name: Verify package format
+        env:
+          PACKAGE_FORMAT: ${{ matrix.format }}
+          SDK_TARGET: ${{ matrix.sdk }}
+          BUILD_CONTROLLER: ${{ github.event_name == 'push' || inputs.build_controller }}
         run: |
-          case "${{ matrix.format }}" in
+          case "$PACKAGE_FORMAT" in
             ipk) ext=ipk ;;
             apk) ext=apk ;;
-            *) echo "::error::Unknown format ${{ matrix.format }}"; exit 1 ;;
+            *) echo "::error::Unknown format $PACKAGE_FORMAT"; exit 1 ;;
           esac
           shopt -s nullglob
-          files=("$GITHUB_WORKSPACE/out/${{ matrix.sdk }}"/*."$ext")
+          files=("out/$SDK_TARGET"/*."$ext")
           prefixes=(ac-agent luci-app-ac-agent luci-i18n-ac-agent-zh-cn)
-          if [ "${{ github.event_name == 'push' || inputs.build_controller == 'true' }}" = "true" ]; then
+          if [ "$BUILD_CONTROLLER" = "true" ]; then
             prefixes+=(ac-controller)
           fi
+          if [ "${#files[@]}" -ne "${#prefixes[@]}" ]; then
+            echo "::error::Unexpected number of packages for $SDK_TARGET"
+            exit 1
+          fi
           for prefix in "${prefixes[@]}"; do
-            if ! compgen -G "$GITHUB_WORKSPACE/out/${{ matrix.sdk }}/$prefix[-_][0-9]*.$ext" >/dev/null; then
-              echo "::error::Missing $prefix .$ext from ${{ matrix.sdk }}"
+            if ! compgen -G "out/$SDK_TARGET/$prefix[-_][0-9]*.$ext" >/dev/null; then
+              echo "::error::Missing $prefix .$ext from $SDK_TARGET"
               exit 1
             fi
           done
           ls -lh "${files[@]}"
 
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: packages-${{ matrix.sdk }}
           path: out/${{ matrix.sdk }}/*
           if-no-files-found: error
           retention-days: 14
 
-  publish:
-    needs: [prepare, build]
-    if: needs.prepare.outputs.publish == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: packages-*
-          path: artifacts
-
-      - name: Flatten assets and write build metadata
-        id: dist
+      - name: Prepare release assets
+        if: github.event_name == 'push'
         env:
-          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
-          SDK_TARGETS: ${{ join(fromJSON(needs.prepare.outputs.matrix).sdk, ' ') }}
+          SDK_TARGET: ${{ matrix.sdk }}
         run: |
           mkdir -p dist
-          bash .github/scripts/openwrt-source.sh dist
+          cp "out/$SDK_TARGET/"*.apk dl-seed/*.tar.gz dist/
           source_commit=$(sed -n 's/^PKG_SOURCE_VERSION:=//p' agent/openwrt/ac-agent/Makefile)
-          # A single artifact can be extracted directly into the download root.
-          # Give it the same directory layout as a multi-target download.
-          read -r -a sdk_targets <<< "$SDK_TARGETS"
-          shopt -s nullglob
-          root_packages=(artifacts/*.ipk artifacts/*.apk)
-          if [ "${#sdk_targets[@]}" -eq 1 ] && [ "${#root_packages[@]}" -gt 0 ]; then
-            target_dir="artifacts/packages-${sdk_targets[0]}"
-            mkdir -p "$target_dir"
-            mv -- "${root_packages[@]}" "$target_dir/"
-          fi
-          # Architecture-independent packages (luci-app-ac-agent_..._all.ipk)
-          # are produced by every target; cp -n keeps the first one. Their
-          # origin is recorded in build-info.txt below.
-          find artifacts -type f \( -name '*.ipk' -o -name '*.apk' \) -print0 \
-            | while IFS= read -r -d '' f; do cp -n "$f" dist/ || true; done
+          required_go=$(git show "$source_commit:go.mod" | sed -n 's/^go //p')
           {
             echo "repository:   $GITHUB_REPOSITORY"
-            echo "release:      $RELEASE_TAG"
+            echo "release:      $GITHUB_REF_NAME"
             echo "feed_commit:  $GITHUB_SHA"
             echo "source_commit: $source_commit"
-            echo "required_go:  $(sed -n 's/^go //p' go.mod | head -n 1)"
+            echo "required_go:  $required_go"
             echo "built_at:     $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo
-            echo "SDK targets:"
-            find artifacts -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
-              | sort | sed 's/^packages-/  /'
-            echo
-            echo "Assets (name <- origin target):"
-            find artifacts -type f \( -name '*.ipk' -o -name '*.apk' \) \
-              -printf '%f  <- %h\n' | sed 's|<- artifacts/packages-|<- |' | sort
-            echo
-            echo "package format: .apk (apk, OpenWrt 25.12 / snapshots)"
+            echo "SDK target:   $SDK_TARGET"
+            echo "package format: .apk"
           } > dist/build-info.txt
-          (cd dist && find . -maxdepth 1 -type f \( -name '*.ipk' -o -name '*.apk' -o -name '*.tar.gz' \) \
-            -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS)
-          ls -lh dist
-          awk -v heading="## $RELEASE_TAG" '
+          (cd dist && sha256sum -- *.apk *.tar.gz > SHA256SUMS)
+          awk -v heading="## $GITHUB_REF_NAME" '
             $0 == heading { found = 1; next }
             found && /^## / { exit }
             found { print }
           ' CHANGELOG.md > dist/release-notes.md
-          if [ -s dist/release-notes.md ]; then
-            echo 'notes=dist/release-notes.md' >> "$GITHUB_OUTPUT"
+          if ! grep -q '[^[:space:]]' dist/release-notes.md; then
+            echo "::error::Missing release notes for $GITHUB_REF_NAME"
+            exit 1
           fi
-          {
-            echo "### OpenWrt AP packages"
-            echo
-            echo '```'
-            cat dist/build-info.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Attach assets to the Release
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ needs.prepare.outputs.release_tag }}
-          body_path: ${{ steps.dist.outputs.notes }}
+          tag_name: ${{ github.ref_name }}
+          body_path: dist/release-notes.md
           files: |
-            dist/*.ipk
             dist/*.apk
             dist/*.tar.gz
             dist/SHA256SUMS
             dist/build-info.txt
-          fail_on_unmatched_files: false
-          draft: false
+          fail_on_unmatched_files: true

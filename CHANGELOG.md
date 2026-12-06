@@ -1,5 +1,15 @@
 # 修改记录 / Changelog
 
+## v0.8.0
+
+- **OpenWrt feed 与发布包同步**。Agent 和 OpenWrt Controller 升级至 `0.8.0-r1`，共用本版固定源码归档，构建前校验 SHA-256。LuCI 升级至 `1.0.1-r1`，中文语言包随同发布。
+- **Go 1.27.4**。源码构建、Docker、CI 和 OpenWrt 软件包统一使用 Go 1.27.4。旧 SDK 可下载该工具链，离线编译环境需预先准备。
+- **无线配置保护**。模板省略无线设备路径时保留 AP 的射频绑定，遇到不兼容的射频布局时在应用前停止。修复 hostapd 未能上报 BTM 响应的问题。
+- **控制器地址**。Agent 读取配置时去除地址两端的空白字符。
+- **依赖**。更新 SQLite 驱动至 `v1.63.0`，更新 `golang.org/x/sys` 至 `v0.50.0`。
+- **发布流程**。正式版本标签发布 OpenWrt 软件包和 Docker 镜像。OpenWrt 发布任务直接上传附件，Docker 只更新版本标签与 `latest`。
+- **English**. Go 1.27.4 across builds. OpenWrt feed and release packages now use the v0.8.0 source archive. AP radio bindings are preserved when templates omit device paths, incompatible layouts are rejected before apply, hostapd BTM response reporting is restored, and the Agent trims whitespace around its configured controller address.
+
 ## v0.7.9
 
 - **设备页 11r 状态**。按 BSS 统计启用数量，详情显示各 SSID 的频段、接口和移动域，区分未启用与待确认。Agent 从 hostapd 运行配置的 FT 密钥管理套件判断状态。
