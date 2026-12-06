@@ -175,6 +175,10 @@ try{var __act=localStorage.getItem('ac_ui_theme');if(__act==='light'||__act==='d
     overflow: auto;
     margin: 0;
   }
+  #ft-details {
+    margin: auto; padding: 20px; color: var(--text); background: var(--panel);
+  }
+  #ft-details form { margin-top: 12px; text-align: right; }
   /* 详情里的只读接入信息：当前/上次 AP、接入时间与漫游次数 */
   .client-facts {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -1111,6 +1115,18 @@ try{var __act=localStorage.getItem('ac_ui_theme');if(__act==='light'||__act==='d
         <div class="wl-editor modal-card" id="dev-actions"></div>
       </div>
 
+      <dialog id="ft-details" class="modal-card" aria-labelledby="ft-details-title">
+        <h2 id="ft-details-title">802.11r（FT）状态</h2>
+        <div id="ft-details-device" class="sub"></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>SSID</th><th>频段</th><th>接口</th><th>11r 状态</th><th>移动域</th></tr></thead>
+            <tbody id="ft-details-rows"></tbody>
+          </table>
+        </div>
+        <form method="dialog"><button>关闭</button></form>
+      </dialog>
+
       <!-- 修改管理 IP 弹窗：按模板接口逐个填写，留空＝自动错开 -->
       <div id="ip-edit-mask" class="modal-mask hidden">
         <div class="wl-editor modal-card" id="ip-edit"></div>
@@ -1908,6 +1924,7 @@ const FW_STATE_LABELS = {
 // 登录态保存在 HttpOnly Cookie 中，脚本读不到也不需要读：同源 fetch 会自动
 // 带上。启动时先问 /auth/session，未登录就盖上一层登录框。
 let loggedIn = false;
+let healthLoaded = false;
 let currentUser = '';
 let authDefaultPassword = false;
 
@@ -1944,6 +1961,7 @@ function applySession(s) {
   // 免得登录成功却仍被登录框挡住。
   if (!s || !(s.authenticated || s.username)) { showLogin(); return false; }
   loggedIn = true;
+  healthLoaded = false;
   currentUser = s.username || '';
   authDefaultPassword = !!s.default_password;
   $('side-user').textContent = currentUser || '–';
@@ -3254,10 +3272,22 @@ function wifiCaps(dev) {
   }
 }
 
-// 漫游能力徽章：只放真正的「是/否」能力。BSS 数量是心跳上报的拓扑事实，
-// 不在这里挤占能力位，改挂在「最后心跳」列。
-function capsBadges(dev) {
-  const caps = wifiCaps(dev);
+function showFTDetails(dev, ftBSS) {
+  $('ft-details-device').textContent = [dev.hostname, dev.mac].filter(Boolean).join(' · ');
+  const body = $('ft-details-rows');
+  body.replaceChildren();
+  for (const bss of ftBSS) {
+    const row = body.insertRow();
+    cell(row, bss.ssid);
+    cell(row, bss.band ? bandLabel(bss.band) : '');
+    cell(row, bss.ifname);
+    cell(row, bss.enabled === true ? '已启用' : bss.enabled === false ? '未启用' : '待确认');
+    cell(row, bss.md);
+  }
+  $('ft-details').showModal();
+}
+
+function capsBadges(dev, caps) {
   if (!caps) {
     const none = document.createElement('span');
     none.className = 'badge offline';
@@ -3275,10 +3305,24 @@ function capsBadges(dev) {
   };
   tag('11k', !!caps.k, caps.k ? 'hostapd 提供 rrm_nr_get_own/rrm_nr_set' : 'hostapd 未提供完整的 11k 邻居报告方法');
   tag('11v', !!caps.v, caps.v ? 'hostapd 提供 bss_transition_request' : 'hostapd 未提供 bss_transition_request');
-  tag('11r', !!caps.r, caps.r
-    ? 'hostapd 已启用 802.11r（FT）快速漫游' + (caps.md ? '，移动域 ' + caps.md : '')
-    : 'hostapd 未报告 802.11r（FT）：未启用，或运行配置不可读。' +
-      'FT 没有 ubus 方法可探测，此标志来自运行中的 hostapd 配置文件');
+  if (Array.isArray(caps.ft_bss) && caps.ft_bss.length) {
+    const ftBSS = caps.ft_bss;
+    const enabled = ftBSS.filter(bss => bss.enabled === true).length;
+    const unknown = ftBSS.filter(bss => bss.enabled == null).length;
+    const summary = enabled || !unknown ? `11r ${enabled}/${ftBSS.length}` : '11r 待确认';
+    const badge = document.createElement('button');
+    badge.type = 'button';
+    badge.className = 'badge ' + (enabled === ftBSS.length ? 'adopted' : enabled || unknown ? 'pending' : 'offline');
+    badge.textContent = summary;
+    badge.title = `已启用 ${enabled} 个 BSS，待确认 ${unknown} 个。点击查看各 SSID 和频段。`;
+    badge.setAttribute('aria-haspopup', 'dialog');
+    badge.addEventListener('click', () => showFTDetails(dev, ftBSS));
+    out.push(badge);
+  } else {
+    tag(caps.r ? '11r' : '11r 待确认', !!caps.r, caps.r
+      ? 'AP 报告所有 BSS 均已启用 802.11r（FT）' + (caps.md ? '，移动域 ' + caps.md : '')
+      : '这份上报缺少逐 BSS 的 11r 状态');
+  }
   return out;
 }
 
@@ -3553,19 +3597,19 @@ function renderDevices(list) {
     // 之前挤在状态列里用绿色徽章和「在线」抢注意力。
     const capsRow = document.createElement('div');
     capsRow.className = 'st-row';
-    for (const badge of capsBadges(dev)) capsRow.appendChild(badge);
+    const caps = wifiCaps(dev);
+    for (const badge of capsBadges(dev, caps)) capsRow.appendChild(badge);
     steeringTd.appendChild(capsRow);
     // 最后心跳列：主文本是心跳时间；BSS 数量来自同一次心跳上报的 hostapd
     // 枚举，是拓扑事实而非漫游能力，挂在这里正好回答「这份能力报告里
     // 说了几个 BSS」，也给了能力徽章的判定范围。没有上报就不显示。
     const hbTd = document.createElement('td');
     hbTd.textContent = ago(dev.last_seen);
-    const caps = wifiCaps(dev);
     if (caps && typeof caps.bss === 'number') {
       const bssLine = document.createElement('div');
       bssLine.className = 'st-meta';
       bssLine.textContent = 'BSS ' + caps.bss;
-      bssLine.title = '最近心跳上报的 hostapd BSS 数量；11k/11v/11r 徽章要求全部 BSS 满足'
+      bssLine.title = '最近心跳上报的 hostapd BSS 数量'
         + (caps.bss === 0 ? '（0 个说明 AP 当前没有暴露任何 BSS）' : '');
       hbTd.appendChild(bssLine);
     }
@@ -3892,56 +3936,68 @@ $('device-search').addEventListener('input', () => {
 });
 
 let refreshInFlight = false;
+let refreshQueued = false;
 async function refresh() {
-  // 未登录时不轮询：所有管理接口都会 401，只会反复弹登录层。
-  if (!loggedIn || refreshInFlight || document.hidden) return;
+  if (!loggedIn || document.hidden) return;
+  if (refreshInFlight) {
+    refreshQueued = true;
+    return;
+  }
   refreshInFlight = true;
+  const view = currentView;
+  const active = () => loggedIn && currentView === view;
+  const tasks = [];
+  const get = (path, render) => api('GET', '/api/v1/' + path)
+    .then(data => { if (loggedIn) render(data); })
+    .catch(noteUnauthorized);
   try {
-    // Health 无需登录，控制器 ID 与公钥先填充；鉴权状态由 /auth/session 给出。
-    const h = await api('GET', '/api/v1/health');
-    $('acid').textContent = h.ac_id || '–';
-    // 公钥只显示前 16 位，完整值放在悬停提示里，AP 侧排障时对前缀即可。
-    $('pubkey').textContent = h.pubkey ? h.pubkey.slice(0, 16) + '…' : '–';
-    $('pubkey').title = h.pubkey || '';
-
-    const results = await Promise.allSettled([
-      api('GET', '/api/v1/devices'),
-      api('GET', '/api/v1/clients'),
-      api('GET', '/api/v1/groups'),
-    ]);
-    const failed = results.find(r => r.status === 'rejected');
-    if (failed) throw failed.reason;
-    const [d, c, g] = results.map(r => r.value);
-
-    const devices = d.devices || [];
-    apNames = {};
-    for (const dev of devices) apNames[dev.mac] = dev.hostname;
-
-    // 设备行的“采纳”要选模板，模板列表不是每轮都变，加载一次即可。
-    if (!templates.length) await loadTemplates().catch(() => {});
-
-    // 先更新分组缓存，设备行上的分组名才是本轮数据。
-    renderGroups(g.groups || [], devices);
-    renderDevices(devices);
-    renderClients(c);
-    deviceCache = devices;
-    // 固件页的状态（下载中/升级中/失败）在设备行上，复用这次轮询的结果重绘，
-    // 不必再单独请求；下拉选择在 renderFirmwareDevices 内部保留。
-    if (currentView === 'firmware') { renderFirmwareDevices(); await loadFwLog(); }
-    // 射频页的实时状态随同一轮轮询刷新；renderRadioTable 只重绘状态表，
-    // 模板工作频率编辑器留在 loadRF 里，避免轮询重置未保存的编辑。
-    if (currentView === 'rf') await refreshRFStatus();
-    if (currentView === 'ports') await refreshPortStates();
-    // 系统页复用这一轮已经取到的设备列表，再补一次运维查询与事件日志。
-    if (currentView === 'system') {
-      fillDiagDevices(devices);
-      await Promise.allSettled([refreshSystemLive(), loadEvents()]);
+    if (!healthLoaded) {
+      tasks.push(get('health', h => {
+        $('acid').textContent = h.ac_id || '–';
+        $('pubkey').textContent = h.pubkey ? h.pubkey.slice(0, 16) + '…' : '–';
+        $('pubkey').title = h.pubkey || '';
+        healthLoaded = true;
+      }));
     }
-  } catch (e) {
-    /* controller restarting, or the session expired; next tick recovers after login */
-    noteUnauthorized(e);
+    const devices = () => get('devices', data => {
+      deviceCache = data.devices || [];
+      apNames = Object.fromEntries(deviceCache.map(dev => [dev.mac, dev.hostname]));
+      if (!active()) return;
+      if (view === 'firmware') renderFirmwareDevices();
+      if (view === 'system') fillDiagDevices(deviceCache);
+    });
+    if (view === 'devices') {
+      const templateTask = templates.length ? Promise.resolve() : loadTemplates().catch(noteUnauthorized);
+      tasks.push(Promise.all([
+        devices(), get('groups', data => { groupsCache = data.groups || []; }), templateTask,
+      ]).then(() => {
+        if (!active()) return;
+        renderGroups(groupsCache, deviceCache);
+        renderDevices(deviceCache);
+      }));
+    }
+    if (view === 'clients' || view === 'telemetry') {
+      const clientTask = get('clients', data => { if (active()) lastClientPayload = data; });
+      tasks.push(Promise.all([devices(), clientTask]).then(() => {
+        if (!active() || !lastClientPayload) return;
+        if (view === 'clients') renderClients(lastClientPayload);
+        else fillClientPicker(lastClientPayload.clients || []);
+        $('clients-online').textContent = lastClientPayload.online || 0;
+      }));
+    } else {
+      tasks.push(get('clients?summary=1', data => { $('clients-online').textContent = data.online || 0; }));
+    }
+    if (view === 'firmware') tasks.push(devices(), loadFwLog());
+    if (view === 'rf') tasks.push(devices().then(refreshRFStatus));
+    if (view === 'ports') tasks.push(refreshPortStates());
+    if (view === 'system') tasks.push(devices(), refreshSystemLive(), loadEvents());
+    await Promise.allSettled(tasks);
   } finally {
     refreshInFlight = false;
+    if (refreshQueued) {
+      refreshQueued = false;
+      void refresh();
+    }
   }
 }
 
@@ -7736,6 +7792,7 @@ document.querySelectorAll('.nav a[data-view]').forEach(a => {
     if (view === 'firmware') loadFirmware();
     if (view === 'system') loadSystem();
     if (view === 'apmgmt') loadSecretPanel();
+    refresh();
   });
 });
 
@@ -7773,7 +7830,7 @@ function fillClientPicker(list) {
     await loadFeatures();
     refresh();
   }
-  setInterval(refresh, 5000);
+  setInterval(() => { if (!refreshInFlight) refresh(); }, 5000);
 })();
 </script>
 
@@ -7871,7 +7928,7 @@ function fillClientPicker(list) {
   }
   const go = q('#ui-todo-go'), later = q('#ui-todo-later');
   if (go) go.addEventListener('click', () => {
-    const tag = q('#rows .badge.pending');
+    const tag = q('#rows button[data-action="adopt"]');
     const row = tag && tag.closest ? tag.closest('tr') : null;
     const target = row || q('#rows');
     if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });

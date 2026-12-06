@@ -416,24 +416,25 @@ func discoveryTargets(port int) []discoveryTarget {
 			if !ok {
 				continue
 			}
-			ip4 := ipnet.IP.To4()
-			if ip4 == nil {
-				continue
+			if target := subnetBroadcast(ipnet, port); target != nil {
+				targets = append(targets, discoveryTarget{addr: target, localIP: ipnet.IP.String()})
 			}
-			mask := net.IP(ipnet.Mask).To4()
-			if mask == nil {
-				continue
-			}
-			bcast := make(net.IP, 4)
-			for i := 0; i < 4; i++ {
-				bcast[i] = ip4[i] | ^mask[i]
-			}
-			targets = append(targets, discoveryTarget{
-				addr: &net.UDPAddr{IP: bcast, Port: port}, localIP: ip4.String(),
-			})
 		}
 	}
 	return targets
+}
+
+func subnetBroadcast(network *net.IPNet, port int) *net.UDPAddr {
+	ip := network.IP.To4()
+	mask := net.IP(network.Mask).To4()
+	if ip == nil || mask == nil {
+		return nil
+	}
+	broadcast := make(net.IP, net.IPv4len)
+	for i := range broadcast {
+		broadcast[i] = ip[i] | ^mask[i]
+	}
+	return &net.UDPAddr{IP: broadcast, Port: port}
 }
 
 // Agent is the long-running AP-side process.
@@ -798,16 +799,15 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.ensureConfigBaseline()
 	a.writeStatus()
 
-	// Peer coordination is best effort: a port already in use must not stop
-	// provisioning. The loud case is a second agent on the same host.
+	// Retry while netifd brings up the coordination network or changes its device.
 	if a.peerBus != nil {
-		if err := a.peerBus.Start(ctx); err != nil {
-			a.Log.Warn("peer coordination disabled, port unavailable", "port", a.peerBus.Port, "err", err)
-			a.peerBus = nil
-		} else {
-			a.Log.Info("peer coordination listening", "port", a.peerBus.Port, "interval", a.peerBus.Interval.String())
-			defer a.peerBus.Stop()
+		peerCtx, cancelPeer := context.WithCancel(ctx)
+		defer a.peerBus.Stop()
+		defer cancelPeer()
+		if err := a.peerBus.Start(peerCtx); err != nil {
+			a.Log.Warn("peer coordination waiting for network", "network", a.peerBus.Network, "err", err)
 		}
+		go a.peerBus.watchNetwork(peerCtx)
 	}
 
 	// Real BTM responses turn the guard's inference into a measured outcome.

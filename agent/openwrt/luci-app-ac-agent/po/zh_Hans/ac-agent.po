@@ -241,8 +241,8 @@ msgstr "本接入点向邻居播报自身 BSS 与客户端状态的间隔，例�
 msgid "Peer coordination network"
 msgstr "AP 间协同网络"
 
-msgid "Logical OpenWrt network, for example lan, that carries AP-to-AP traffic. The agent resolves its l3_device and joins IPv6 link-local multicast on it; when IPv6 is unavailable it falls back to IPv4 broadcast."
-msgstr "承载 AP 间流量的 OpenWrt 逻辑网络名，例如 lan。agent 会解析它的 l3_device 并加入 IPv6 link-local 组播；IPv6 不可用时自动回退 IPv4 广播。"
+msgid "Logical OpenWrt network, for example lan, that carries AP-to-AP traffic. The agent follows its device after network reloads and uses IPv6 link-local multicast or IPv4 broadcast on that device."
+msgstr "承载 AP 间流量的 OpenWrt 逻辑网络名，例如 lan。网络重载后，Agent 会跟随该逻辑网络绑定的设备，在该设备上使用 IPv6 链路本地组播或 IPv4 广播。"
 
 msgid "Local roam suggestion"
 msgstr "本地漫游建议"

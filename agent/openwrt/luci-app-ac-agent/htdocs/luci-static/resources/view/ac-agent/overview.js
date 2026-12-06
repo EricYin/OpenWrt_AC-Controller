@@ -343,8 +343,7 @@ return view.extend({
 
 		o = s.option(form.Value, 'peer_network', _('Peer coordination network'),
 			_('Logical OpenWrt network, for example lan, that carries AP-to-AP traffic. ' +
-			  'The agent resolves its l3_device and joins IPv6 link-local multicast on it; ' +
-			  'when IPv6 is unavailable it falls back to IPv4 broadcast.'));
+			  'The agent follows its device after network reloads and uses IPv6 link-local multicast or IPv4 broadcast on that device.'));
 		o.placeholder = 'lan';
 		o.rmempty = true;
 

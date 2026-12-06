@@ -27,7 +27,7 @@ It **does not forward user traffic** and does not implement CAPWAP. It does exac
 **Before you try it:**
 
 - This is an **early v0.x** project. Features, API and config formats may still change; do not put it on a critical production network.
-- **Verified AP hardware** is the Brightspeed/Gemtek **XR1710G** only (airoha/an7581, arm64, DSA), using the companion [ImmortalWrt firmware](https://github.com/naoki66/ImmortalWrt-for-Gemtek-brightspeed/releases). Other OpenWrt-family devices are unverified and need a DSA network model plus `procd`/`ubus`/`uci`/`hostapd`; 11k/11v additionally requires hostapd to expose `rrm_nr_get_own`, `rrm_nr_set` and `bss_transition_request`. The capability badges on the devices page are **measured at runtime**: 11k/11v probe the ubus method surface, while 11r (FT) is read from the netifd-generated hostapd configs (`/var/run/hostapd-*.conf`) together with the mobility domain (MDID); a badge only lights when every BSS satisfies it.
+- **Verified AP hardware** is the Brightspeed/Gemtek **XR1710G** only (airoha/an7581, arm64, DSA), using the companion [ImmortalWrt firmware](https://github.com/naoki66/ImmortalWrt-for-Gemtek-brightspeed/releases). Other OpenWrt-family devices are unverified and need a DSA network model plus `procd`/`ubus`/`uci`/`hostapd`; 11k/11v additionally requires hostapd to expose `rrm_nr_get_own`, `rrm_nr_set` and `bss_transition_request`. The 11k/11v badges check that every BSS exposes the corresponding ubus methods. The agent reads each BSS's 11r (FT) state from the netifd-generated hostapd configs (`/var/run/hostapd-*.conf`). The devices page shows how many BSSs have FT enabled. Click the badge to see each SSID, band and mobility domain (MDID).
 - Auto-discovery requires the AP and AC to share a **broadcast domain**; across L3, fill in "Controller address" on the AP's LuCI page (see section 8).
 - The image is a `linux/amd64` + `linux/arm64` multi-arch manifest; Docker picks the right platform automatically.
 
@@ -188,11 +188,7 @@ src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Cont
 # select the packages in menuconfig, build, then install on the AP
 ```
 
-Both packages set `PKG_SOURCE_VERSION` to the default branch `main` instead of a pinned commit, so agent changes need no Makefile edit. Three things to keep in mind:
-
-- OpenWrt names the source tarball `<name>-<PKG_VERSION>.tar.zst` (`include/download.mk`), so an existing `dl/` cache is reused verbatim. Bump `PKG_VERSION` / `PKG_RELEASE` for a release, or delete `dl/ac-agent-*.tar.zst` and `dl/ac-controller-*.tar.zst` to force a fresh clone.
-- `PKG_MIRROR_HASH:=skip` must stay (the branch tip moves, so the tarball is not reproducible), and neither package injects a concrete commit into the binary any more. Each Release ships `build-info.txt` with the exact source commit.
-- To reproduce an older build locally, override it: `make ... PKG_SOURCE_VERSION=<full commit SHA>`.
+`ac-agent` and `ac-controller` share the source archive published with the Release. Their Makefiles pin the source commit and SHA-256, and OpenWrt verifies the checksum before unpacking. The Release's `build-info.txt` records both the Go source commit and the packaging commit.
 
 ### Option C: Download ipk/apk packages from Releases
 
@@ -200,10 +196,9 @@ Both packages set `PKG_SOURCE_VERSION` to the default branch `main` instead of a
 
 | Package | Version | Source | Contents |
 |---|---|---|---|
-| `ac-agent` | `0.3.0-1` | `main` (unpinned) | Agent binary, procd init script, `/etc/config/ac` |
-| `luci-app-ac-agent` | `1.0.0-6` | in-tree | LuCI page and the `luci-i18n-ac-agent-zh-cn` catalogue |
-
-The optional AC-side package `ac-controller` is `0.2.0-1` and follows `main` as well; see section 5 (experimental; the workflow skips it unless `build_controller` is enabled).
+| `ac-agent` | `0.3.2-r1` | Pinned commit | Agent binary, procd init script, `/etc/config/ac` |
+| `luci-app-ac-agent` | `1.0.0-r10` | Release tag | LuCI page and the `luci-i18n-ac-agent-zh-cn` catalogue |
+| `ac-controller` | `0.2.2-r1` | Pinned commit | Controller package for OpenWrt, see section 5 |
 
 The default matrix publishes only `25.12.6` `.apk` for `aarch64_cortex-a53`; `x86_64`, `mipsel_24kc` and all 24.10 `.ipk` targets have been dropped. For other architectures or `.ipk`, run the [OpenWrt Packages workflow](https://github.com/naoki66/OpenWrt_AC-Controller/actions/workflows/openwrt-packages.yml) manually and edit the `targets` input. Every Release also carries `build-info.txt` (source commit, Go version, SDK tag list) and `SHA256SUMS`.
 
@@ -243,7 +238,7 @@ Leave **Controller address** empty on the same broadcast domain. Across routed n
 
 When upgrading, update the AC, AP agent, and LuCI package together and keep the AC data directory. If continuing to use legacy authentication, verify that both sides use the same shared secret; after changing it, update every AP so it can reconnect. Device-identity adoption requires no manual shared-secret synchronization.
 
-For offline roaming, set `ac.agent.peer_network` on each AP to the logical OpenWrt network that reaches the other APs on the same management VLAN, and use the same peer key. That network might be `lan3` instead of the default `lan`. LuCI and `ac-agent status` show the resolved device, transport and peer AP/BSS counts; a successful AC heartbeat does not verify the peer path.
+For offline roaming, set `ac.agent.peer_network` on each AP to the logical OpenWrt network that reaches the other APs on the same management VLAN, and use the same peer key. The default is `lan`. If a push changes the underlying device and keeps the logical network name, the agent rebinds on its next interface check. If the logical network is renamed, update the LuCI setting and restart the agent. IPv6 multicast and IPv4 broadcast both stay on the selected device. LuCI and `ac-agent status` show the resolved device, transport and peer AP/BSS counts.
 
 On the AP, `AC_SECRET="$(uci -q get ac.agent.secret)" ac-agent peers --peer-network lan3 --listen 45s` passively checks for authenticated peers and matching SSIDs without changing Wi-Fi or sending roam suggestions.
 
@@ -321,7 +316,7 @@ See [`controller/internal/api/server.go`](controller/internal/api/server.go) for
 | `sync_state=rollback` | `sync_message`, `/etc/ac/backup/`, `logread` — usually a BSS or management-address self-check failed |
 | SSH drops after a push | Was the address move checked by `preflight`; firewall zone / dropbear binding (newer versions repair these automatically) |
 | Apply succeeded but 11k is empty | Did you repush a second time |
-| 11r enabled in the template but the badge stays grey | Badges are measured at runtime: wait for the next heartbeat (the probe is cached for 5 minutes); if still grey, `cat /var/run/hostapd-*.conf` and check that every BSS section has `ieee80211r=1`; roaming across APs additionally requires the same `mobility_domain` on all of them |
+| 11r enabled in the template but some BSSs show disabled or unverified | Click the 11r badge to identify the SSID and band. The agent caches the probe for five minutes and reports it in the heartbeat. Check the BSS's running hostapd config for an FT key management suite such as `FT-PSK` or `FT-SAE`. Fast roaming within the same SSID also requires matching `mobility_domain` values across APs |
 | UI reports the AP offline | Is `last_seen_age` > 90s; is the AP clock drifting (signature checks depend on time) |
 
 </details>

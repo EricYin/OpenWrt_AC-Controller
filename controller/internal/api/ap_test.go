@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/naoki66/ac-controller/controller/internal/keys"
@@ -192,6 +193,52 @@ func TestHelloRecordsUptime(t *testing.T) {
 	}
 	if d.Uptime != 3600 {
 		t.Errorf("uptime after silent hello = %d, want 3600", d.Uptime)
+	}
+}
+
+func TestHelloRecordsPerBSSFastTransition(t *testing.T) {
+	f := newAPFixture(t, "")
+	const mac = "8c:de:52:11:22:33"
+	enabled, disabled := true, false
+	ssid := strings.Repeat("a", 32)
+	caps := proto.WifiCaps{BSS: 12}
+	for i := range caps.BSS {
+		bss := proto.WifiFTBSS{Ifname: "wlan" + string(rune('a'+i)), SSID: ssid, Band: "2g", Enabled: &disabled}
+		if i == 0 {
+			bss.Band, bss.Enabled, bss.MD = "5g", &enabled, "ab12"
+		}
+		if i == 1 {
+			bss.Enabled = nil
+		}
+		caps.FTBSS = append(caps.FTBSS, bss)
+	}
+	f.hello("", proto.Hello{MAC: mac, Caps: &caps})
+	d, err := f.store.GetDevice(context.Background(), mac)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got proto.WifiCaps
+	if err := json.Unmarshal([]byte(d.WifiCaps), &got); err != nil {
+		t.Fatalf("decode stored Wi-Fi capabilities: %v", err)
+	}
+	if len(got.FTBSS) != caps.BSS || got.R || got.FTBSS[0].Enabled == nil || !*got.FTBSS[0].Enabled ||
+		got.FTBSS[1].Enabled != nil || got.FTBSS[2].Enabled == nil || *got.FTBSS[2].Enabled {
+		t.Fatalf("stored caps = %+v, want all BSS records and all three FT states", got)
+	}
+}
+
+func TestClientsSummaryReturnsOnlineCount(t *testing.T) {
+	f := newAPFixture(t, "")
+	const apMAC = "8c:de:52:11:22:33"
+	f.hello("", proto.Hello{MAC: apMAC, Clients: []proto.ClientStat{{MAC: "02:00:00:00:00:01"}}})
+	resp := f.do(http.MethodGet, "/api/v1/clients?summary=1")
+	defer resp.Body.Close()
+	var got map[string]int
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || len(got) != 1 || got["online"] != 1 {
+		t.Fatalf("client summary = %v (%s), want online count 1", got, resp.Status)
 	}
 }
 
