@@ -157,6 +157,7 @@ type Options struct {
 func Merge(existing, incoming string, opts Options) string {
 	cur := Parse(existing)
 	add := Parse(incoming)
+	preserveWifiDeviceBindings(cur.Sections, add.Sections)
 
 	disable := map[string]bool{}
 	for _, t := range opts.DisableTypes {
@@ -209,6 +210,40 @@ func Merge(existing, incoming string, opts Options) string {
 	}
 	out.Sections = append(out.Sections, add.Sections...)
 	return out.Render()
+}
+
+// preserveWifiDeviceBindings keeps the AP's hardware-specific path and radio
+// index when a template leaves those fields unspecified. Templates describe
+// wireless intent, while these bindings identify the AP's actual phys.
+func preserveWifiDeviceBindings(existing, incoming []Section) {
+	local := make(map[string]Section)
+	for _, section := range existing {
+		if section.Type == "wifi-device" && section.Name != "" {
+			local[section.Name] = section
+		}
+	}
+	for i := range incoming {
+		section := &incoming[i]
+		if section.Type != "wifi-device" || section.Name == "" {
+			continue
+		}
+		previous, ok := local[section.Name]
+		if !ok {
+			continue
+		}
+		path := section.option("path")
+		samePath := path == "" || path == previous.option("path")
+		for _, key := range []string{"path", "radio"} {
+			if key == "radio" && !samePath {
+				continue
+			}
+			if section.option(key) == "" {
+				if value := previous.option(key); value != "" {
+					section.Lines = append(section.Lines, "\toption "+key+" '"+value+"'")
+				}
+			}
+		}
+	}
 }
 
 // withDisabled returns a copy of the section with `option disabled '1'` set,
