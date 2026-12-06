@@ -204,10 +204,21 @@ jobs:
         id: dist
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          SDK_TARGETS: ${{ join(fromJSON(needs.prepare.outputs.matrix).sdk, ' ') }}
         run: |
           mkdir -p dist
           bash .github/scripts/openwrt-source.sh dist
           source_commit=$(sed -n 's/^PKG_SOURCE_VERSION:=//p' agent/openwrt/ac-agent/Makefile)
+          # A single artifact can be extracted directly into the download root.
+          # Give it the same directory layout as a multi-target download.
+          read -r -a sdk_targets <<< "$SDK_TARGETS"
+          shopt -s nullglob
+          root_packages=(artifacts/*.ipk artifacts/*.apk)
+          if [ "${#sdk_targets[@]}" -eq 1 ] && [ "${#root_packages[@]}" -gt 0 ]; then
+            target_dir="artifacts/packages-${sdk_targets[0]}"
+            mkdir -p "$target_dir"
+            mv -- "${root_packages[@]}" "$target_dir/"
+          fi
           # Architecture-independent packages (luci-app-ac-agent_..._all.ipk)
           # are produced by every target; cp -n keeps the first one. Their
           # origin is recorded in build-info.txt below.
