@@ -24,6 +24,7 @@ concurrency:
 env:
   IMAGE: naoki66/openwrt_ac-controller
   GHCR_IMAGE: ghcr.io/naoki66/openwrt_ac-controller
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
 
 jobs:
   build:
