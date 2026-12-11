@@ -21,16 +21,16 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ac-controller
-PKG_VERSION:=0.8.1
+PKG_VERSION:=0.8.2
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=naoki66 <naoki66@163.com>
 
-PKG_SOURCE_VERSION:=0b5a6564c62293c36932db5b29f9833848d1cd63
+PKG_SOURCE_VERSION:=03de04cf1a7680af20966a8de75e6b65ca0a87c2
 PKG_SOURCE:=openwrt-ac-controller-$(PKG_SOURCE_VERSION).tar.gz
-PKG_SOURCE_URL:=https://github.com/naoki66/OpenWrt_AC-Controller/releases/download/v0.8.1
-PKG_HASH:=8d630e9cf44b9c4eb28780ea543ebde20c88f1e8dfe69f6d2306ea7e5d5eeee6
+PKG_SOURCE_URL:=https://github.com/naoki66/OpenWrt_AC-Controller/releases/download/v0.8.2
+PKG_HASH:=ad13049f93470841e86060492780925ee21d45e4da7bbea4b322cc60578b199e
 UNPACK_CMD=gzip -dc $(DL_DIR)/$(PKG_SOURCE) | $(TAR) -xf - --strip-components=1 -C $(1)
 
 PKG_BUILD_DEPENDS:=golang/host

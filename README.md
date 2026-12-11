@@ -170,7 +170,7 @@ compose 只列出 4 个常用部署项。下表是**全部**可用变量与内�
 docker compose pull && docker compose up -d
 ```
 
-`latest` 随正式版本发布更新。Compose 使用 `pull_policy: always`，执行 `docker compose up -d` 时会先拉取镜像。需要固定版本时，可使用 `naoki66/openwrt_ac-controller:v0.8.1`。
+`latest` 随正式版本发布更新。Compose 使用 `pull_policy: always`，执行 `docker compose up -d` 时会先拉取镜像。需要固定版本时，可使用 `naoki66/openwrt_ac-controller:v0.8.2`。
 
 ## 8. 在 AP 上安装 agent
 
@@ -206,9 +206,9 @@ src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Cont
 
 | 包 | 版本 | 源码 | 内容 |
 |---|---|---|---|
-| `ac-agent` | `0.8.1-r1` | 固定提交 | Agent 本体、procd init 脚本、`/etc/config/ac` |
+| `ac-agent` | `0.8.2-r1` | 固定提交 | Agent 本体、procd init 脚本、`/etc/config/ac` |
 | `luci-app-ac-agent`、`luci-i18n-ac-agent-zh-cn` | `1.0.1-r1` | 随 Release 标签 | LuCI 设置页与中文语言包 |
-| `ac-controller` | `0.8.1-r1` | 固定提交 | OpenWrt 上的 AC 本机包，见第 5 节 |
+| `ac-controller` | `0.8.2-r1` | 固定提交 | OpenWrt 上的 AC 本机包，见第 5 节 |
 
 默认只发布 `25.12.6` 的 `.apk`，架构为 `aarch64_cortex-a53`；`x86_64`、`mipsel_24kc` 和 24.10 的 `.ipk` 已从默认矩阵移除。需要其它架构或 `.ipk` 时，手动运行 [OpenWrt Packages 工作流](https://github.com/naoki66/OpenWrt_AC-Controller/actions/workflows/openwrt-packages.yml) 并修改 `targets` 输入即可。每个 Release 还附带 `build-info.txt`（源码 commit、Go 版本、SDK 标签清单）与 `SHA256SUMS`。
 

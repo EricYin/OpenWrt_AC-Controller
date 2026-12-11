@@ -167,7 +167,7 @@ Data lives in the host `data/` directory and survives container recreation.
 docker compose pull && docker compose up -d
 ```
 
-`latest` updates with stable releases. Pin a release tag such as `naoki66/openwrt_ac-controller:v0.8.1` for reproducible deployments.
+`latest` updates with stable releases. Pin a release tag such as `naoki66/openwrt_ac-controller:v0.8.2` for reproducible deployments.
 
 ## 8. Install the AP agent
 
@@ -203,9 +203,9 @@ In an existing build tree, rerun `./scripts/feeds update ac_agent` and rebuild t
 
 | Package | Version | Source | Contents |
 |---|---|---|---|
-| `ac-agent` | `0.8.1-r1` | Pinned commit | Agent binary, procd init script, `/etc/config/ac` |
+| `ac-agent` | `0.8.2-r1` | Pinned commit | Agent binary, procd init script, `/etc/config/ac` |
 | `luci-app-ac-agent`, `luci-i18n-ac-agent-zh-cn` | `1.0.1-r1` | Release tag | LuCI page and Chinese translation catalogue |
-| `ac-controller` | `0.8.1-r1` | Pinned commit | Controller package for OpenWrt, see section 5 |
+| `ac-controller` | `0.8.2-r1` | Pinned commit | Controller package for OpenWrt, see section 5 |
 
 The default matrix publishes only `25.12.6` `.apk` for `aarch64_cortex-a53`; `x86_64`, `mipsel_24kc` and all 24.10 `.ipk` targets have been dropped. For other architectures or `.ipk`, run the [OpenWrt Packages workflow](https://github.com/naoki66/OpenWrt_AC-Controller/actions/workflows/openwrt-packages.yml) manually and edit the `targets` input. Every Release also carries `build-info.txt` (source commit, Go version, SDK tag list) and `SHA256SUMS`.
 

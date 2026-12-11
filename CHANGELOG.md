@@ -1,8 +1,10 @@
 # 修改记录 / Changelog
 
-## Unreleased
+## v0.8.2
 
 - **无线兼容性**。每条 SSID 默认关闭扩展 SAE 和 GCMP-256。可在「无线服务」的「编辑」表单中取消勾选「无线兼容性」，显式启用这两项。
+- **无线服务**。SSID 列表的操作列新增「编辑」按钮。
+- **English**. Wireless compatibility defaults to enabled per SSID, disabling SAE extended keys and GCMP-256. Clear the checkbox in the SSID editor to enable both. The Wireless Services list now has an explicit Edit button.
 
 ## v0.8.1
 
