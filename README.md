@@ -3,7 +3,7 @@
 **简体中文** · [English](README.en.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Go 1.27.4](https://img.shields.io/badge/Go-1.27.4-00ADD8.svg)](go.mod)
+[![Go 1.27.5](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](go.mod)
 [![Docker pulls](https://img.shields.io/docker/pulls/naoki66/openwrt_ac-controller.svg)](https://hub.docker.com/r/naoki66/openwrt_ac-controller)
 [![Docker Image Version](https://img.shields.io/docker/v/naoki66/openwrt_ac-controller?sort=semver&label=image)](https://hub.docker.com/r/naoki66/openwrt_ac-controller/tags)
 [![Docker Last Updated](https://img.shields.io/docker/last-updated/naoki66/openwrt_ac-controller)](https://hub.docker.com/r/naoki66/openwrt_ac-controller)
@@ -198,7 +198,7 @@ src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Cont
 
 `ac-agent` 和 `ac-controller` 共用 Release 发布的源码归档。Makefile 固定源码提交与 SHA-256，OpenWrt 在解包前验证校验值。Release 的 `build-info.txt` 同时记录 Go 源码提交和打包配置提交。
 
-已有构建目录可重新运行 `./scripts/feeds update ac_agent`，再编译所选软件包或固件。Go 软件包会选用 1.27.4，旧 SDK 首次构建时需预先提供该工具链，或允许访问 Go 模块代理及校验服务。
+已有构建目录可重新运行 `./scripts/feeds update ac_agent`，再编译所选软件包或固件。v0.8.0 Go 软件包会选用 Go 1.27.4，旧 SDK 首次构建时需预先提供该工具链，或允许访问 Go 模块代理及校验服务。
 
 ### 方式 C：从 Releases 下载 ipk / apk 安装
 

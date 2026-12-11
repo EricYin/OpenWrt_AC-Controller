@@ -3,7 +3,7 @@
 [简体中文](README.md) · **English**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Go 1.27.4](https://img.shields.io/badge/Go-1.27.4-00ADD8.svg)](go.mod)
+[![Go 1.27.5](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](go.mod)
 [![Docker pulls](https://img.shields.io/docker/pulls/naoki66/openwrt_ac-controller.svg)](https://hub.docker.com/r/naoki66/openwrt_ac-controller)
 [![Docker Image Version](https://img.shields.io/docker/v/naoki66/openwrt_ac-controller?sort=semver&label=image)](https://hub.docker.com/r/naoki66/openwrt_ac-controller/tags)
 [![Docker Last Updated](https://img.shields.io/docker/last-updated/naoki66/openwrt_ac-controller)](https://hub.docker.com/r/naoki66/openwrt_ac-controller)
@@ -195,7 +195,7 @@ src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Cont
 
 `ac-agent` and `ac-controller` share the source archive published with the Release. Their Makefiles pin the source commit and SHA-256, and OpenWrt verifies the checksum before unpacking. The Release's `build-info.txt` records both the Go source commit and the packaging commit.
 
-In an existing build tree, rerun `./scripts/feeds update ac_agent` and rebuild the selected packages or firmware. The Go packages select Go 1.27.4. Older SDKs need that toolchain preinstalled or access to a Go module proxy and checksum service on the first build.
+In an existing build tree, rerun `./scripts/feeds update ac_agent` and rebuild the selected packages or firmware. The v0.8.0 Go packages select Go 1.27.4. Older SDKs need that toolchain preinstalled or access to a Go module proxy and checksum service on the first build.
 
 ### Option C: Download ipk/apk packages from Releases
 
