@@ -6058,12 +6058,17 @@ function renderWLList() {
 
     const op = document.createElement('td');
     op.className = 'actions';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.textContent = '编辑';
+    edit.addEventListener('click', ev => { ev.stopPropagation(); openWLEditor(idx); });
     const copy = document.createElement('button');
     copy.textContent = '复制';
     copy.addEventListener('click', ev => { ev.stopPropagation(); wlCopySSID(idx); });
     const del = document.createElement('button');
     del.textContent = '删除';
     del.addEventListener('click', ev => { ev.stopPropagation(); wlDeleteSSID(idx); });
+    op.appendChild(edit);
     op.appendChild(copy);
     op.appendChild(del);
     tr.appendChild(op);
@@ -6341,7 +6346,11 @@ function renderWLEditor() {
     mdLabel.style.display = v ? '' : 'none';
     setWLDirty(true);
   });
-  // 输入框排到 802.11r 开关之后，且只在 11r 启用时显示。
+  addToggle(roam, '无线兼容性（关闭扩展 SAE 和 GCMP-256）', s.wireless_compatibility !== false, v => {
+    s.wireless_compatibility = v;
+    setWLDirty(true);
+  });
+  // Mobility domain 仅在 11r 启用时显示。
   roam.appendChild(mdLabel);
   if (ro.r && !ro.mobility_domain) {
     ro.mobility_domain = randomMobilityDomain();

@@ -223,8 +223,6 @@ func Wireless(t model.Template, opts Options) ([]byte, error) {
 		}
 		if roam.R {
 			option(&b, "ieee80211r", "1")
-			option(&b, "sae_ext_key", "0")
-			option(&b, "gcmp256", "0")
 			if roam.FTOverDS != nil {
 				option(&b, "ft_over_ds", boolstr(*roam.FTOverDS))
 			}
@@ -233,6 +231,10 @@ func Wireless(t model.Template, opts Options) ([]byte, error) {
 			}
 			option(&b, "mobility_domain", roam.MobilityDomain)
 		}
+		compatibility := iface.src.WirelessCompatibility
+		enableExtendedSecurity := boolstr(compatibility != nil && !*compatibility)
+		option(&b, "sae_ext_key", enableExtendedSecurity)
+		option(&b, "gcmp256", enableExtendedSecurity)
 		boolOption(&b, "disassoc_low_ack", iface.src.DisassocLowAck)
 		if iface.src.Disabled {
 			option(&b, "disabled", "1")

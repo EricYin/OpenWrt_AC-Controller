@@ -20,12 +20,14 @@ func TestTemplateSSIDsPartialUpdate(t *testing.T) {
 	f := newFixture(t)
 
 	// Change ONLY the SSID list; bridge and radios must survive untouched.
+	compatibility := false
 	newSSIDs := []model.SSID{{
-		SSID:     "Replaced",
-		Bands:    []string{model.Band2G},
-		Network:  "lan",
-		Security: model.SecWPA2,
-		PSK:      "12345678",
+		SSID:                  "Replaced",
+		Bands:                 []string{model.Band2G},
+		Network:               "lan",
+		Security:              model.SecWPA2,
+		PSK:                   "12345678",
+		WirelessCompatibility: &compatibility,
 	}}
 	resp := f.do(http.MethodPut, "/api/v1/templates/default/ssids", map[string]any{"ssids": newSSIDs})
 	if resp.StatusCode != http.StatusOK {
@@ -52,6 +54,9 @@ func TestTemplateSSIDsPartialUpdate(t *testing.T) {
 	}
 	if len(stored.SSIDs) != 1 || stored.SSIDs[0].SSID != "Replaced" {
 		t.Fatalf("stored ssids = %+v", stored.SSIDs)
+	}
+	if got := stored.SSIDs[0].WirelessCompatibility; got == nil || *got {
+		t.Errorf("stored SSID did not retain explicit wireless compatibility opt-out")
 	}
 	if stored.Bridge.Name != provision.DefaultTemplate().Bridge.Name {
 		t.Errorf("stored bridge name = %q", stored.Bridge.Name)

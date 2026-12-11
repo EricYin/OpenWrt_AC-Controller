@@ -1,5 +1,9 @@
 # 修改记录 / Changelog
 
+## Unreleased
+
+- **无线兼容性**。每条 SSID 默认关闭扩展 SAE 和 GCMP-256。可在「无线服务」的「编辑」表单中取消勾选「无线兼容性」，显式启用这两项。
+
 ## v0.8.1
 
 - **构建与依赖**。升级至 Go 1.27.5、SQLite 驱动 1.64.0、`golang.org/x/sys` 0.51.0、`go-strftime` 1.2.1 和 `modernc.org/memory` 1.13.2。控制器镜像使用 Alpine 3.25，CI 和发布工作流更新所用的 GitHub Actions。

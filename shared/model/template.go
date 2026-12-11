@@ -173,6 +173,9 @@ type SSID struct {
 	MACList   []string `json:"maclist,omitempty"`
 	Disabled  bool     `json:"disabled,omitempty"`
 	Roaming   Roaming  `json:"roaming,omitempty"`
+	// WirelessCompatibility disables SAE extended keys and GCMP-256.
+	// Missing values default to enabled, including in older templates.
+	WirelessCompatibility *bool `json:"wireless_compatibility,omitempty"`
 	// 802.11v / WNM knobs seen on the deployed AP. IEEE80211V is separate from
 	// Roaming.V: the deployed 2.4 GHz BSSes set the legacy flag while the 5/6 GHz
 	// ones only set bss_transition, and conflating them produced 17 needless
