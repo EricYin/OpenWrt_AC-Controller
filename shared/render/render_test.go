@@ -73,6 +73,31 @@ func TestRenderIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestWirelessFTRoamingCompatibility(t *testing.T) {
+	tpl := sampleTemplate()
+	withFT := tpl.SSIDs[0]
+	withFT.SSID = "FT"
+	withFT.Roaming = model.Roaming{R: true, MobilityDomain: "a1b2"}
+	tpl.SSIDs = append(tpl.SSIDs, withFT)
+
+	out, err := Wireless(tpl, Options{Prefix: ACPrefix})
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	for _, section := range ucimerge.Parse(string(out)).Sections {
+		if section.Type != "wifi-iface" {
+			continue
+		}
+		config := strings.Join(section.Lines, "\n")
+		wantFT := strings.HasPrefix(section.Name, "ac_ssid_ft_")
+		for _, option := range []string{"ieee80211r '1'", "sae_ext_key '0'", "gcmp256 '0'"} {
+			if strings.Contains(config, "option "+option) != wantFT {
+				t.Errorf("%s: expected %s presence to be %t", section.Name, option, wantFT)
+			}
+		}
+	}
+}
+
 // UCI section names are unique per file regardless of type. The bridge-vlan and
 // the interface on top of it must therefore not share a name — uci would silently
 // rename one of them on commit.

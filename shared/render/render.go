@@ -223,6 +223,8 @@ func Wireless(t model.Template, opts Options) ([]byte, error) {
 		}
 		if roam.R {
 			option(&b, "ieee80211r", "1")
+			option(&b, "sae_ext_key", "0")
+			option(&b, "gcmp256", "0")
 			if roam.FTOverDS != nil {
 				option(&b, "ft_over_ds", boolstr(*roam.FTOverDS))
 			}
