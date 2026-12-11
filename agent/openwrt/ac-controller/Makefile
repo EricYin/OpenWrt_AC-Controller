@@ -21,16 +21,16 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ac-controller
-PKG_VERSION:=0.8.0
+PKG_VERSION:=0.8.1
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=naoki66 <naoki66@163.com>
 
-PKG_SOURCE_VERSION:=35fe442ea4e739b110c5a10fbd254ae1a3278eb1
+PKG_SOURCE_VERSION:=0b5a6564c62293c36932db5b29f9833848d1cd63
 PKG_SOURCE:=openwrt-ac-controller-$(PKG_SOURCE_VERSION).tar.gz
-PKG_SOURCE_URL:=https://github.com/naoki66/OpenWrt_AC-Controller/releases/download/v0.8.0
-PKG_HASH:=2dc7814dbba1e05ca1817bd837d8d87d1ff42d62a5b476e958ec4442fd4e3571
+PKG_SOURCE_URL:=https://github.com/naoki66/OpenWrt_AC-Controller/releases/download/v0.8.1
+PKG_HASH:=8d630e9cf44b9c4eb28780ea543ebde20c88f1e8dfe69f6d2306ea7e5d5eeee6
 UNPACK_CMD=gzip -dc $(DL_DIR)/$(PKG_SOURCE) | $(TAR) -xf - --strip-components=1 -C $(1)
 
 PKG_BUILD_DEPENDS:=golang/host
@@ -46,7 +46,7 @@ include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 
 # Override the SDK's GOTOOLCHAIN=local for this package. Match the pinned go.mod.
-GO_PKG_BUILD_VARS := $(filter-out GOTOOLCHAIN=%,$(GO_PKG_BUILD_VARS)) GOTOOLCHAIN=go1.27.4
+GO_PKG_BUILD_VARS := $(filter-out GOTOOLCHAIN=%,$(GO_PKG_BUILD_VARS)) GOTOOLCHAIN=go1.27.5
 
 define Package/ac-controller
   SECTION:=net

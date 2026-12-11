@@ -167,7 +167,7 @@ Data lives in the host `data/` directory and survives container recreation.
 docker compose pull && docker compose up -d
 ```
 
-`latest` updates with stable releases. Pin a release tag such as `naoki66/openwrt_ac-controller:v0.8.0` for reproducible deployments.
+`latest` updates with stable releases. Pin a release tag such as `naoki66/openwrt_ac-controller:v0.8.1` for reproducible deployments.
 
 ## 8. Install the AP agent
 
@@ -195,7 +195,7 @@ src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Cont
 
 `ac-agent` and `ac-controller` share the source archive published with the Release. Their Makefiles pin the source commit and SHA-256, and OpenWrt verifies the checksum before unpacking. The Release's `build-info.txt` records both the Go source commit and the packaging commit.
 
-In an existing build tree, rerun `./scripts/feeds update ac_agent` and rebuild the selected packages or firmware. The v0.8.0 Go packages select Go 1.27.4. Older SDKs need that toolchain preinstalled or access to a Go module proxy and checksum service on the first build.
+In an existing build tree, rerun `./scripts/feeds update ac_agent` and rebuild the selected packages or firmware. The Go packages select Go 1.27.5. Older SDKs need that toolchain preinstalled or access to a Go module proxy and checksum service on the first build.
 
 ### Option C: Download ipk/apk packages from Releases
 
@@ -203,9 +203,9 @@ In an existing build tree, rerun `./scripts/feeds update ac_agent` and rebuild t
 
 | Package | Version | Source | Contents |
 |---|---|---|---|
-| `ac-agent` | `0.8.0-r1` | Pinned commit | Agent binary, procd init script, `/etc/config/ac` |
+| `ac-agent` | `0.8.1-r1` | Pinned commit | Agent binary, procd init script, `/etc/config/ac` |
 | `luci-app-ac-agent`, `luci-i18n-ac-agent-zh-cn` | `1.0.1-r1` | Release tag | LuCI page and Chinese translation catalogue |
-| `ac-controller` | `0.8.0-r1` | Pinned commit | Controller package for OpenWrt, see section 5 |
+| `ac-controller` | `0.8.1-r1` | Pinned commit | Controller package for OpenWrt, see section 5 |
 
 The default matrix publishes only `25.12.6` `.apk` for `aarch64_cortex-a53`; `x86_64`, `mipsel_24kc` and all 24.10 `.ipk` targets have been dropped. For other architectures or `.ipk`, run the [OpenWrt Packages workflow](https://github.com/naoki66/OpenWrt_AC-Controller/actions/workflows/openwrt-packages.yml) manually and edit the `targets` input. Every Release also carries `build-info.txt` (source commit, Go version, SDK tag list) and `SHA256SUMS`.
 

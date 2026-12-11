@@ -1,5 +1,12 @@
 # 修改记录 / Changelog
 
+## v0.8.1
+
+- **构建与依赖**。升级至 Go 1.27.5、SQLite 驱动 1.64.0、`golang.org/x/sys` 0.51.0、`go-strftime` 1.2.1 和 `modernc.org/memory` 1.13.2。控制器镜像使用 Alpine 3.25，CI 和发布工作流更新所用的 GitHub Actions。
+- **OpenWrt 软件包**。Agent 和 Controller 升级至 `0.8.1-r1`，共用本次发布的固定源码归档。
+- **无线兼容性**。启用 802.11r 时，下发配置会关闭扩展 SAE 和 GCMP-256。
+- **English**. Updated Go to 1.27.5, SQLite to 1.64.0, Go dependencies, the Alpine 3.25 runtime image, and CI actions. OpenWrt Agent and Controller packages now use the v0.8.1 source archive. Configurations with 802.11r disable extended SAE and GCMP-256.
+
 ## v0.8.0
 
 - **OpenWrt feed 与发布包同步**。Agent 和 OpenWrt Controller 升级至 `0.8.0-r1`，共用本版固定源码归档，构建前校验 SHA-256。LuCI 升级至 `1.0.1-r1`，中文语言包随同发布。

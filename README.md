@@ -170,7 +170,7 @@ compose 只列出 4 个常用部署项。下表是**全部**可用变量与内�
 docker compose pull && docker compose up -d
 ```
 
-`latest` 随正式版本发布更新。Compose 使用 `pull_policy: always`，执行 `docker compose up -d` 时会先拉取镜像。需要固定版本时，可使用 `naoki66/openwrt_ac-controller:v0.8.0`。
+`latest` 随正式版本发布更新。Compose 使用 `pull_policy: always`，执行 `docker compose up -d` 时会先拉取镜像。需要固定版本时，可使用 `naoki66/openwrt_ac-controller:v0.8.1`。
 
 ## 8. 在 AP 上安装 agent
 
@@ -198,7 +198,7 @@ src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Cont
 
 `ac-agent` 和 `ac-controller` 共用 Release 发布的源码归档。Makefile 固定源码提交与 SHA-256，OpenWrt 在解包前验证校验值。Release 的 `build-info.txt` 同时记录 Go 源码提交和打包配置提交。
 
-已有构建目录可重新运行 `./scripts/feeds update ac_agent`，再编译所选软件包或固件。v0.8.0 Go 软件包会选用 Go 1.27.4，旧 SDK 首次构建时需预先提供该工具链，或允许访问 Go 模块代理及校验服务。
+已有构建目录可重新运行 `./scripts/feeds update ac_agent`，再编译所选软件包或固件。Go 软件包会选用 Go 1.27.5，旧 SDK 首次构建时需预先提供该工具链，或允许访问 Go 模块代理及校验服务。
 
 ### 方式 C：从 Releases 下载 ipk / apk 安装
 
@@ -206,9 +206,9 @@ src-git --root=agent/openwrt ac_agent https://github.com/naoki66/OpenWrt_AC-Cont
 
 | 包 | 版本 | 源码 | 内容 |
 |---|---|---|---|
-| `ac-agent` | `0.8.0-r1` | 固定提交 | Agent 本体、procd init 脚本、`/etc/config/ac` |
+| `ac-agent` | `0.8.1-r1` | 固定提交 | Agent 本体、procd init 脚本、`/etc/config/ac` |
 | `luci-app-ac-agent`、`luci-i18n-ac-agent-zh-cn` | `1.0.1-r1` | 随 Release 标签 | LuCI 设置页与中文语言包 |
-| `ac-controller` | `0.8.0-r1` | 固定提交 | OpenWrt 上的 AC 本机包，见第 5 节 |
+| `ac-controller` | `0.8.1-r1` | 固定提交 | OpenWrt 上的 AC 本机包，见第 5 节 |
 
 默认只发布 `25.12.6` 的 `.apk`，架构为 `aarch64_cortex-a53`；`x86_64`、`mipsel_24kc` 和 24.10 的 `.ipk` 已从默认矩阵移除。需要其它架构或 `.ipk` 时，手动运行 [OpenWrt Packages 工作流](https://github.com/naoki66/OpenWrt_AC-Controller/actions/workflows/openwrt-packages.yml) 并修改 `targets` 输入即可。每个 Release 还附带 `build-info.txt`（源码 commit、Go 版本、SDK 标签清单）与 `SHA256SUMS`。
 
