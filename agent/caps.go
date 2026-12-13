@@ -77,6 +77,17 @@ func (c *capsCollector) Collect(ctx context.Context) *proto.WifiCaps {
 	return caps
 }
 
+// Invalidate drops the cached probe after a configuration apply may have
+// changed the running hostapd BSS set or its 802.11r settings.
+func (c *capsCollector) Invalidate() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.known = false
+	c.mu.Unlock()
+}
+
 // probe asks ubus which hostapd objects exist and which methods each exposes.
 //
 // A method name appearing in `ubus -v list` is the whole test: it is the same

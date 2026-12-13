@@ -86,6 +86,26 @@ func TestCapsCollectAllSupported(t *testing.T) {
 	}
 }
 
+func TestCapsInvalidateReprobesAfterApply(t *testing.T) {
+	c, runner, _ := capsFixture("hostapd.phy0-ap0\n", map[string]string{
+		"phy0-ap0": fullMethods,
+	})
+
+	if caps := c.Collect(context.Background()); caps == nil || caps.BSS != 1 {
+		t.Fatalf("initial caps = %+v, want one BSS", caps)
+	}
+
+	runner.mu.Lock()
+	runner.list = "hostapd.phy0-ap0\nhostapd.phy0-ap1\n"
+	runner.methods["phy0-ap1"] = fullMethods
+	runner.mu.Unlock()
+	c.Invalidate()
+
+	if caps := c.Collect(context.Background()); caps == nil || caps.BSS != 2 {
+		t.Fatalf("caps after invalidation = %+v, want two BSS", caps)
+	}
+}
+
 func TestCapsCollectPartialSupport(t *testing.T) {
 	c, _, _ := capsFixture("hostapd.phy0-ap0\nhostapd.phy0-ap1\n", map[string]string{
 		"phy0-ap0": fullMethods,

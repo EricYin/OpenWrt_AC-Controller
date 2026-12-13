@@ -1556,6 +1556,8 @@ func (a *Agent) applyRevision(ctx context.Context, reply proto.HelloReply) error
 	// The package may have changed the steering daemon; do not report the cached
 	// answer on the hello sent right below.
 	a.invalidateSteeringState()
+	// A wireless apply may change the active BSS set or 802.11r settings.
+	a.caps.Invalidate()
 	// Record the archive digest, not a manifest field: it is what the controller
 	// stored and what an operator can compare against on either side.
 	sum := sha256.Sum256(raw)
