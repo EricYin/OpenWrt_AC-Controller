@@ -10,6 +10,13 @@ import (
 	"time"
 )
 
+var (
+	// ErrGroupNotFound indicates that a device cannot be assigned to the group.
+	ErrGroupNotFound = errors.New("group not found")
+	// ErrGroupNotEmpty indicates that group deletion was blocked by membership.
+	ErrGroupNotEmpty = errors.New("group has members")
+)
+
 // APGroup binds a set of APs to one template. Membership lives on the device
 // row (devices.group_id) so listing devices stays a single-table query; the
 // device count is derived when groups are listed.
@@ -130,18 +137,32 @@ func (s *Store) UpdateGroup(ctx context.Context, id, name, templateID string) er
 	return nil
 }
 
-// DeleteGroup removes a group. The caller is responsible for refusing to
-// delete one that still has members: silently detaching them would hide the
-// template change from an operator who only meant to clean up an empty group.
+// DeleteGroup removes an empty group. The membership check is part of the
+// DELETE statement so a concurrent bind cannot leave a device pointing at a
+// group that no longer exists.
 func (s *Store) DeleteGroup(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM ap_groups WHERE id = ?`, id)
+	res, err := s.db.ExecContext(ctx, `
+DELETE FROM ap_groups
+WHERE id = ? AND NOT EXISTS (SELECT 1 FROM devices WHERE group_id = ?)`, id, id)
 	if err != nil {
 		return fmt.Errorf("store: delete group %s: %w", id, err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: check delete group %s: %w", id, err)
+	}
+	if n > 0 {
+		return nil
+	}
+	var exists int
+	if err := s.read().QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM ap_groups WHERE id = ?)`, id).Scan(&exists); err != nil {
+		return fmt.Errorf("store: check group %s: %w", id, err)
+	}
+	if exists == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return ErrGroupNotEmpty
 }
 
 // CountGroupDevices reports how many devices currently reference the group.
@@ -152,15 +173,39 @@ func (s *Store) CountGroupDevices(ctx context.Context, id string) (int, error) {
 	return n, err
 }
 
-// SetDeviceGroup records group membership. An empty groupID detaches the
-// device without touching its template.
+// SetDeviceGroup records membership only while the target group exists. An
+// empty groupID detaches the device without touching its template.
 func (s *Store) SetDeviceGroup(ctx context.Context, mac, groupID string) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE devices SET group_id = ? WHERE mac = ?`, groupID, mac)
+		`UPDATE devices SET group_id = ?
+WHERE mac = ? AND (? = '' OR EXISTS (SELECT 1 FROM ap_groups WHERE id = ?))`,
+		groupID, mac, groupID, groupID)
 	if err != nil {
 		return fmt.Errorf("store: set group for %s: %w", mac, err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: check group assignment for %s: %w", mac, err)
+	}
+	if n > 0 {
+		return nil
+	}
+	if groupID != "" {
+		var exists int
+		if err := s.read().QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM ap_groups WHERE id = ?)`, groupID).Scan(&exists); err != nil {
+			return fmt.Errorf("store: check group %s: %w", groupID, err)
+		}
+		if exists == 0 {
+			return ErrGroupNotFound
+		}
+	}
+	var exists int
+	if err := s.read().QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM devices WHERE mac = ?)`, mac).Scan(&exists); err != nil {
+		return fmt.Errorf("store: check device %s: %w", mac, err)
+	}
+	if exists == 0 {
 		return ErrNotFound
 	}
 	return nil

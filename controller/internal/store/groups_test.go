@@ -54,10 +54,13 @@ func TestGroupCRUDAndMembership(t *testing.T) {
 		t.Errorf("after update = %+v", got)
 	}
 
-	// Deleting while members remain is an API policy, but the store must still
-	// report the membership so the handler can refuse.
+	// The store protects the membership invariant even if deletion races with
+	// another request that assigns the group.
 	if n, err := st.CountGroupDevices(ctx, g.ID); err != nil || n != 1 {
 		t.Errorf("CountGroupDevices = %d, %v; want 1, nil", n, err)
+	}
+	if err := st.DeleteGroup(ctx, g.ID); err != ErrGroupNotEmpty {
+		t.Errorf("delete populated group = %v, want ErrGroupNotEmpty", err)
 	}
 
 	if err := st.DeleteGroup(ctx, "nope"); err != ErrNotFound {
@@ -65,6 +68,18 @@ func TestGroupCRUDAndMembership(t *testing.T) {
 	}
 	if err := st.SetDeviceGroup(ctx, "aa:bb:cc:dd:ee:ff", g.ID); err != ErrNotFound {
 		t.Errorf("bind missing device = %v, want ErrNotFound", err)
+	}
+	if err := st.SetDeviceGroup(ctx, mac, "missing-group"); err != ErrGroupNotFound {
+		t.Errorf("bind missing group = %v, want ErrGroupNotFound", err)
+	}
+	if err := st.SetDeviceGroup(ctx, mac, ""); err != nil {
+		t.Fatalf("unbind device: %v", err)
+	}
+	if err := st.DeleteGroup(ctx, g.ID); err != nil {
+		t.Fatalf("delete empty group: %v", err)
+	}
+	if err := st.SetDeviceGroup(ctx, mac, g.ID); err != ErrGroupNotFound {
+		t.Errorf("bind deleted group = %v, want ErrGroupNotFound", err)
 	}
 }
 

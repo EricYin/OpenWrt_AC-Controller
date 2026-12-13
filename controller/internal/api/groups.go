@@ -76,17 +76,11 @@ func (s *Server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 // certainly meant to remove an empty group.
 func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	n, err := s.Store.CountGroupDevices(r.Context(), id)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	if n > 0 {
+	if err := s.Store.DeleteGroup(r.Context(), id); errors.Is(err, store.ErrGroupNotEmpty) {
 		writeError(w, http.StatusConflict,
-			fmt.Errorf("分组内仍有 %d 台设备，请先解绑后再删除", n))
+			errors.New("分组内仍有设备，请先解绑后再删除"))
 		return
-	}
-	if err := s.Store.DeleteGroup(r.Context(), id); err != nil {
+	} else if err != nil {
 		writeStoreError(w, err)
 		return
 	}
@@ -137,6 +131,10 @@ func (s *Server) handleSetDeviceGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.Store.SetDeviceGroup(r.Context(), mac, req.GroupID); err != nil {
+		if errors.Is(err, store.ErrGroupNotFound) {
+			writeError(w, http.StatusBadRequest, errors.New("分组不存在"))
+			return
+		}
 		writeStoreError(w, err)
 		return
 	}
