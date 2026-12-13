@@ -26,7 +26,7 @@ func TestEnrollmentResetRejectsStaleRegistrationAndApproval(t *testing.T) {
 	d := Device{MAC: "02:00:00:00:00:01", AgentVersion: "0.3.0"}
 	register := func(public, id string, generation int64, want bool) {
 		t.Helper()
-		if ok, err := st.RegisterEnrollment(ctx, d, public, id, generation); err != nil || ok != want {
+		if ok, err := st.RegisterEnrollment(ctx, d, public, id, generation, false); err != nil || ok != want {
 			t.Fatalf("register %s generation %d = %v, %v; want %v", id, generation, ok, err, want)
 		}
 	}
@@ -55,7 +55,7 @@ func TestEnrollmentResetRejectsStaleRegistrationAndApproval(t *testing.T) {
 	if got := read(); got.State != StatePending || got.EnrollmentID != "new" || got.TemplateID != "" || got.ConfigRev != 1 {
 		t.Fatalf("verified reset should retain the record and invalidate adoption: %+v", got)
 	}
-	if key, err := st.ClaimManagementKey(ctx, d.MAC, "new"); err != nil || key != "" {
+	if key, _, err := st.ClaimManagementKey(ctx, d.MAC, "ap-key", "new"); err != nil || key != "" {
 		t.Fatalf("pending enrollment received a management credential: %v", err)
 	}
 	if pending, err := st.PendingActions(ctx, d.MAC, 10); err != nil || len(pending) != 0 {

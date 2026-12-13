@@ -44,9 +44,16 @@ func (a *Agent) pollUnboundControllers(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		before := a.state
+		_, keyErr := os.Stat(filepath.Join(a.Config.stateDir(), "enrollment.key"))
+		if keyErr != nil && !errors.Is(keyErr, os.ErrNotExist) {
+			return keyErr
+		}
 		a.state.EnrollmentID = id
+		a.state.RecoverEnrollment = keyErr == nil && a.state.ControllerOverrideID == "" &&
+			!a.state.ManagementReset && a.state.ResetGeneration == 0
 		if err := a.saveState(); err != nil {
-			a.state.EnrollmentID = ""
+			a.state = before
 			return err
 		}
 	}
@@ -157,6 +164,8 @@ func (a *Agent) acceptManagementBinding(b managementBinding) error {
 	a.state.ACID, a.state.PubKey, a.state.ManagementKey = b.claim.ACID, b.claim.SigningKey, b.claim.Credential
 	a.state.ManagementTrafficKey = b.trafficKey
 	a.state.ManagementAddr = a.client.BaseURL
+	a.state.RecoverEnrollment = false
+	a.state.ResetGeneration = max(a.state.ResetGeneration, b.claim.ResetGeneration)
 	// The reset is finished the moment a controller claims this AP: keeping the
 	// flag would clear the enrollment secret on every later start and, with it,
 	// peer coordination.
@@ -214,6 +223,7 @@ func (a *Agent) enroll(ctx context.Context, onClaim func(managementBinding) erro
 	registration := discoveryAnnouncement(a.Identity, public)
 	registration.EnrollmentID = a.state.EnrollmentID
 	registration.ResetGeneration = a.state.ResetGeneration
+	registration.RecoverEnrollment = a.state.RecoverEnrollment
 	body, err = json.Marshal(registration)
 	if err != nil {
 		return err

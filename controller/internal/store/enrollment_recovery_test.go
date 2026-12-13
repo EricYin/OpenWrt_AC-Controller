@@ -24,7 +24,7 @@ func TestRegisterEnrollmentReflashedAP(t *testing.T) {
 	d := Device{MAC: mac, Hostname: "ap1"}
 
 	// First enrollment (old identity), then adopted.
-	if ok, err := st.RegisterEnrollment(ctx, d, "pub-old", "id-old", 7); err != nil || !ok {
+	if ok, err := st.RegisterEnrollment(ctx, d, "pub-old", "id-old", 7, false); err != nil || !ok {
 		t.Fatalf("first enroll: ok=%v err=%v", ok, err)
 	}
 	if err := st.MarkAdopted(ctx, mac, "tpl", 3); err != nil {
@@ -34,7 +34,7 @@ func TestRegisterEnrollmentReflashedAP(t *testing.T) {
 	// The re-initialised AP: new key, generation restarted at 0. It must not
 	// silently replace the stored binding — that rejection is what the agent
 	// surfaces as "already registered to another AP identity".
-	if ok, err := st.RegisterEnrollment(ctx, d, "pub-new", "id-new", 0); err != nil || ok {
+	if ok, err := st.RegisterEnrollment(ctx, d, "pub-new", "id-new", 0, true); err != nil || ok {
 		t.Fatalf("reflash enroll: ok=%v err=%v, want rejected", ok, err)
 	}
 
@@ -49,7 +49,7 @@ func TestRegisterEnrollmentReflashedAP(t *testing.T) {
 	if _, err := st.CreateAction(ctx, mac, "reboot", nil); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := st.RegisterEnrollment(ctx, d, "pub-new", "id-new", 0); err != nil || !ok {
+	if ok, err := st.RegisterEnrollment(ctx, d, "pub-new", "id-new", 0, false); err != nil || !ok {
 		t.Fatalf("enroll after release: ok=%v err=%v", ok, err)
 	}
 	if public, id, err := st.EnrollmentCredentials(ctx, mac); err != nil || public != "pub-new" || id != "id-new" {
@@ -65,7 +65,7 @@ func TestRegisterEnrollmentReflashedAP(t *testing.T) {
 		t.Fatalf("stale approval after replacement: %v", err)
 	}
 	for _, identity := range []struct{ public, id string }{{"pub-old", "id-old"}, {"pub-third", "id-third"}} {
-		if ok, err := st.RegisterEnrollment(ctx, d, identity.public, identity.id, 0); err != nil || ok {
+		if ok, err := st.RegisterEnrollment(ctx, d, identity.public, identity.id, 0, false); err != nil || ok {
 			t.Fatalf("replacement authorization was reused: ok=%v err=%v", ok, err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestRegisterEnrollmentReflashedAP(t *testing.T) {
 	if _, err := st.GetDevice(ctx, mac); !isNotFound(err) {
 		t.Fatalf("device row still present after delete: %v", err)
 	}
-	if ok, err := st.RegisterEnrollment(ctx, d, "pub-new", "id-new", 0); err != nil || !ok {
+	if ok, err := st.RegisterEnrollment(ctx, d, "pub-new", "id-new", 0, false); err != nil || !ok {
 		t.Fatalf("enroll after delete: ok=%v err=%v, want accepted", ok, err)
 	}
 	d2, err := st.GetDevice(ctx, mac)
@@ -87,6 +87,55 @@ func TestRegisterEnrollmentReflashedAP(t *testing.T) {
 	}
 	if d2.State != StatePending {
 		t.Errorf("state = %q, want pending", d2.State)
+	}
+}
+
+func TestRecoverEnrollmentKeepsConfigurationPending(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(t.TempDir() + "/test.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureManagementKey(ctx); err != nil {
+		t.Fatal(err)
+	}
+	d := Device{MAC: "aa:bb:cc:dd:ee:14"}
+	register := func(id string, generation int64, recovery, want bool) {
+		t.Helper()
+		if ok, err := st.RegisterEnrollment(ctx, d, "original-key", id, generation, recovery); err != nil || ok != want {
+			t.Fatalf("register %s: ok=%v err=%v, want %v", id, ok, err, want)
+		}
+	}
+	register("old-id", 7, false, true)
+	if err := st.MarkAdopted(ctx, d.MAC, "tpl", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordHello(ctx, d.MAC, 3, "digest", 1, "", "applied", "", true, "wireless"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateAction(ctx, d.MAC, "reboot", nil); err != nil {
+		t.Fatal(err)
+	}
+	register("new-id", 0, true, true)
+	register("new-id", 0, true, true) // Retry after a lost claim response.
+	register("old-id", 7, false, false)
+	got, err := st.GetDevice(ctx, d.MAC)
+	if err != nil || got.State != StateAdopted || got.TemplateID != "tpl" || got.ConfigRev != 3 ||
+		got.AppliedRev != 0 || got.AppliedSHA != "" || got.SyncState != "" || got.Drift {
+		t.Fatalf("recovered AP must remain adopted with configuration pending: %+v, %v", got, err)
+	}
+	if actions, err := st.PendingActions(ctx, d.MAC, 10); err != nil || len(actions) != 0 {
+		t.Fatalf("old commands survived recovery: %v, %v", actions, err)
+	}
+	if key, generation, err := st.ClaimManagementKey(ctx, d.MAC, "original-key", "new-id"); err != nil || key == "" || generation != 7 {
+		t.Fatalf("recovery claim: has key=%v, generation=%d, err=%v", key != "", generation, err)
+	}
+	if key, _, err := st.ClaimManagementKey(ctx, d.MAC, "other-key", "new-id"); err != nil || key != "" {
+		t.Fatalf("claim for a different key: has key=%v, err=%v", key != "", err)
 	}
 }
 
@@ -103,7 +152,7 @@ func TestReleaseReplacementRejectsApprovalForPreviousKey(t *testing.T) {
 				t.Fatal(err)
 			}
 			d := Device{MAC: "aa:bb:cc:dd:ee:13"}
-			if ok, err := st.RegisterEnrollment(ctx, d, "old", id, 0); err != nil || !ok {
+			if ok, err := st.RegisterEnrollment(ctx, d, "old", id, 0, false); err != nil || !ok {
 				t.Fatalf("enroll: %v, %v", ok, err)
 			}
 			if err := st.Release(ctx, d.MAC); err != nil {
@@ -113,7 +162,7 @@ func TestReleaseReplacementRejectsApprovalForPreviousKey(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ok, err := st.RegisterEnrollment(ctx, d, "new", id, 0); err != nil || !ok {
+			if ok, err := st.RegisterEnrollment(ctx, d, "new", id, 0, false); err != nil || !ok {
 				t.Fatalf("replace key: %v, %v", ok, err)
 			}
 			if err := st.CommitAdoption(ctx, previous, "tpl", 1, "digest", nil, []byte("stale")); err != ErrDeviceChanged {
@@ -141,7 +190,7 @@ func TestRegisterEnrollmentFreshBinding(t *testing.T) {
 	if err := st.UpsertDiscovered(ctx, Device{MAC: mac, Hostname: "legacy"}); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := st.RegisterEnrollment(ctx, Device{MAC: mac}, "pub", "id", 0); err != nil || !ok {
+	if ok, err := st.RegisterEnrollment(ctx, Device{MAC: mac}, "pub", "id", 0, false); err != nil || !ok {
 		t.Fatalf("enroll on unbound row: ok=%v err=%v, want accepted", ok, err)
 	}
 	d, err := st.GetDevice(ctx, mac)
@@ -154,7 +203,7 @@ func TestRegisterEnrollmentFreshBinding(t *testing.T) {
 	if public, _, err := st.EnrollmentCredentials(ctx, mac); err != nil || public != "pub" {
 		t.Fatalf("fresh enrollment key was not persisted: %q, %v", public, err)
 	}
-	if ok, err := st.RegisterEnrollment(ctx, Device{MAC: mac}, "other", "other-id", 0); err != nil || ok {
+	if ok, err := st.RegisterEnrollment(ctx, Device{MAC: mac}, "other", "other-id", 0, false); err != nil || ok {
 		t.Fatalf("another key replaced a pending claim: ok=%v err=%v", ok, err)
 	}
 }
@@ -172,14 +221,14 @@ func TestReleaseReplacementAuthorizationEndsOnReadoption(t *testing.T) {
 				t.Fatal(err)
 			}
 			d := Device{MAC: "aa:bb:cc:dd:ee:12"}
-			if ok, err := st.RegisterEnrollment(ctx, d, "pub", "id", 4); err != nil || !ok {
+			if ok, err := st.RegisterEnrollment(ctx, d, "pub", "id", 4, false); err != nil || !ok {
 				t.Fatalf("enroll: %v, %v", ok, err)
 			}
 			if err := st.Release(ctx, d.MAC); err != nil {
 				t.Fatal(err)
 			}
 			// Repeating the same claim must not invalidate the existing key.
-			if ok, err := st.RegisterEnrollment(ctx, d, "pub", "id", 4); err != nil || !ok {
+			if ok, err := st.RegisterEnrollment(ctx, d, "pub", "id", 4, false); err != nil || !ok {
 				t.Fatalf("repeat enrollment: %v, %v", ok, err)
 			}
 			d, err = st.GetDevice(ctx, d.MAC)
@@ -194,7 +243,7 @@ func TestReleaseReplacementAuthorizationEndsOnReadoption(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ok, err := st.RegisterEnrollment(ctx, d, "new", "new-id", 0); err != nil || ok {
+			if ok, err := st.RegisterEnrollment(ctx, d, "new", "new-id", 0, false); err != nil || ok {
 				t.Fatalf("readoption left replacement authorized: %v, %v", ok, err)
 			}
 		})
@@ -215,10 +264,10 @@ func TestRegisterEnrollmentManagedResetUnaffected(t *testing.T) {
 	}
 
 	const mac = "aa:bb:cc:dd:ee:11"
-	if ok, err := st.RegisterEnrollment(ctx, Device{MAC: mac}, "pub", "id", 0); err != nil || !ok {
+	if ok, err := st.RegisterEnrollment(ctx, Device{MAC: mac}, "pub", "id", 0, false); err != nil || !ok {
 		t.Fatalf("first enroll: ok=%v err=%v", ok, err)
 	}
-	if ok, err := st.RegisterEnrollment(ctx, Device{MAC: mac}, "pub", "id-reset", 1); err != nil || !ok {
+	if ok, err := st.RegisterEnrollment(ctx, Device{MAC: mac}, "pub", "id-reset", 1, false); err != nil || !ok {
 		t.Fatalf("managed reset: ok=%v err=%v, want accepted", ok, err)
 	}
 	d, err := st.GetDevice(ctx, mac)

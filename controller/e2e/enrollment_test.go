@@ -3,8 +3,6 @@ package e2e
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
-	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -103,27 +101,7 @@ func TestFirmwarePinEnrollment(t *testing.T) {
 	if d := ac.device(t, apMAC); d.State != store.StatePending {
 		t.Fatalf("device after release = %s", d.State)
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "etc", "ac", "enrollment.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyBytes, err := hex.DecodeString(strings.TrimSpace(string(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	private, err := ecdh.X25519().NewPrivateKey(keyBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	controllerKey, err := secret.EnrollmentKey(ac.key.Private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deviceKey, err := secret.EnrollmentDeviceKey(private, controllerKey.PublicKey(), apMAC,
-		hex.EncodeToString(controllerKey.PublicKey().Bytes()), hex.EncodeToString(private.PublicKey().Bytes()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	deviceKey := a.State().ManagementTrafficKey
 	resp, err = ac.server.Client().Get(ac.server.URL + "/api/v1/ap/challenge")
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +126,61 @@ func TestFirmwarePinEnrollment(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("released AP fetched an older configuration: HTTP %d", resp.StatusCode)
+	}
+}
+
+func TestReflashRecoversAdoptionWithOriginalEnrollmentKey(t *testing.T) {
+	t.Setenv("AC_SECRET", "")
+	ac := newACWithSecret(t, "")
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg, _, root := newAgentConfig(t, ac)
+	cfg.TrustedControllerKey = ac.key.PublicHex()
+	a, err := agent.New(cfg, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ac.adopt(t, apMAC)
+	if err := a.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	original := a.State()
+	if original.AppliedRev != 1 {
+		t.Fatal("initial configuration was not applied")
+	}
+
+	// Model a reflash that retained only the AP's original enrollment key.
+	reflashCfg, _, reflashRoot := newAgentConfig(t, ac)
+	reflashCfg.TrustedControllerKey = ac.key.PublicHex()
+	key, err := os.ReadFile(filepath.Join(root, "etc", "ac", "enrollment.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDir := filepath.Join(reflashRoot, "etc", "ac")
+	if err := os.MkdirAll(keyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keyDir, "enrollment.key"), key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reflashed, err := agent.New(reflashCfg, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reflashed.Step(ctx); err != nil {
+		t.Fatalf("recover enrollment and apply configuration: %v", err)
+	}
+	if state := reflashed.State(); state.AppliedRev != 1 || state.EnrollmentID == original.EnrollmentID || state.ManagementKey == "" {
+		t.Fatalf("reflashed AP did not recover and apply revision 1 (revision %d)", state.AppliedRev)
+	}
+	if d := ac.device(t, apMAC); d.State != store.StateAdopted || d.ConfigRev != 1 || d.AppliedRev != 1 {
+		t.Fatalf("AC did not preserve adoption and confirm revision 1: %+v", d)
+	}
+	if err := a.Step(ctx); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("superseded management credential still authenticated: %v", err)
 	}
 }
 

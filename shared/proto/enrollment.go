@@ -9,7 +9,8 @@ type EnrollmentInfo struct {
 }
 
 type ManagementClaim struct {
-	ACID       string `json:"ac_id"`
-	SigningKey string `json:"signing_key"`
-	Credential string `json:"credential"`
+	ACID            string `json:"ac_id"`
+	SigningKey      string `json:"signing_key"`
+	Credential      string `json:"credential"`
+	ResetGeneration int64  `json:"reset_generation,omitempty"`
 }

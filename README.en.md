@@ -232,7 +232,7 @@ apk add --allow-untrusted /tmp/*ac-agent*.apk
 
 To move an AP, open **LuCI → Control → AC Agent → Reset management**, then adopt it on the intended AC. The reset increments a persistent counter and keeps Wi-Fi, network settings and the device identity. When the original AC verifies the same identity with a newer counter, it returns the existing record to **Pending**, keeps history and expires queued commands. If the AP moves to an isolated VLAN before the original AC receives the new registration, that record stays offline. Over SSH, stop the agent, run `ac-agent reset-management`, then start the agent.
 
-If a reflashed AP reports that its MAC is registered to another identity, click **Release** for that device on the AC, wait for the AP to register again as **Pending**, then select a template and adopt it. Release preserves device parameters, history, and configuration revisions. The new identity cannot receive configuration before adoption; deleting the device record is unnecessary.
+Keep the AP's own `/etc/ac/enrollment.key` across a reflash. The OpenWrt upgrade retention list includes this file. If local management state is lost, an AP with its original key automatically recovers adoption, keeps its device record and template, and reapplies the assigned configuration on heartbeat. If the key is erased too, click **Release** on the AC and adopt the AP after it registers again. Release preserves device parameters, history, and configuration revisions.
 
 ### Legacy authentication: configure the shared secret in LuCI
 

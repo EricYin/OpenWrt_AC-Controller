@@ -632,21 +632,21 @@ ON CONFLICT(mac) DO UPDATE SET
 }
 
 // RegisterEnrollment claims a new MAC for this device key or refreshes the
-// same claim. Replacing an identity requires an explicit operator release;
-// an ordinary pending claim cannot replace another pending claim's key.
-func (s *Store) RegisterEnrollment(ctx context.Context, d Device, public, id string, generation int64) (bool, error) {
+// same claim. An adopted AP can recover lost local state by proving possession
+// of its registered key. Replacing that key requires an operator release.
+func (s *Store) RegisterEnrollment(ctx context.Context, d Device, public, id string, generation int64, recoverEnrollment bool) (bool, error) {
 	now := time.Now().Unix()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	var previousKey, previousID string
+	var previousKey, previousID, previousState string
 	var previousGeneration int64
 	var released bool
-	err = tx.QueryRowContext(ctx, `SELECT enrollment_public, enrollment_id, reset_generation, enrollment_released FROM devices WHERE mac = ?`, d.MAC).
-		Scan(&previousKey, &previousID, &previousGeneration, &released)
-	reset := false
+	err = tx.QueryRowContext(ctx, `SELECT enrollment_public, enrollment_id, reset_generation, enrollment_released, state FROM devices WHERE mac = ?`, d.MAC).
+		Scan(&previousKey, &previousID, &previousGeneration, &released, &previousState)
+	reset, recovered := false, false
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
@@ -661,6 +661,14 @@ func (s *Store) RegisterEnrollment(ctx context.Context, d Device, public, id str
 		// the device key and the reset counter. Keep the old credentials until
 		// replacement so an unchanged AP can still send pending heartbeats.
 		reset = true
+	case recoverEnrollment && previousKey == public && previousState == StateAdopted && id != "" && generation == 0:
+		// Enrollment proof already verified possession of the original key.
+		// Keep the reset counter when only the AP's local state was lost.
+		generation = previousGeneration
+		reset = previousID != id
+		recovered = reset
+	case recoverEnrollment && previousKey == public && previousID == "" && id != "" && generation == previousGeneration:
+		// A pending enrollment from an older pinned agent can acquire an ID.
 	case previousKey != public || generation < previousGeneration:
 		return false, nil
 	case generation == previousGeneration:
@@ -682,12 +690,12 @@ ON CONFLICT(mac) DO UPDATE SET
 	agent_version = COALESCE(NULLIF(excluded.agent_version, ''), devices.agent_version),
 	hostname = COALESCE(NULLIF(excluded.hostname, ''), devices.hostname),
 	ip = excluded.ip, last_seen = excluded.last_seen,
-	state = CASE WHEN devices.enrollment_public <> excluded.enrollment_public OR devices.enrollment_id <> excluded.enrollment_id THEN 'pending' ELSE devices.state END,
-	template_id = CASE WHEN devices.enrollment_public <> excluded.enrollment_public OR devices.enrollment_id <> excluded.enrollment_id THEN '' ELSE devices.template_id END,
+	state = CASE WHEN NOT ? AND (devices.enrollment_public <> excluded.enrollment_public OR devices.enrollment_id <> excluded.enrollment_id) THEN 'pending' ELSE devices.state END,
+	template_id = CASE WHEN NOT ? AND (devices.enrollment_public <> excluded.enrollment_public OR devices.enrollment_id <> excluded.enrollment_id) THEN '' ELSE devices.template_id END,
 	enrollment_released = CASE WHEN devices.enrollment_public <> excluded.enrollment_public OR devices.enrollment_id <> excluded.enrollment_id OR devices.reset_generation <> excluded.reset_generation THEN 0 ELSE devices.enrollment_released END,
 	enrollment_public = excluded.enrollment_public,
 	enrollment_id = excluded.enrollment_id, reset_generation = excluded.reset_generation`
-	if _, err := tx.ExecContext(ctx, q, d.MAC, d.Model, d.Firmware, d.AgentVersion, d.IP, d.Hostname, now, now, public, id, generation); err != nil {
+	if _, err := tx.ExecContext(ctx, q, d.MAC, d.Model, d.Firmware, d.AgentVersion, d.IP, d.Hostname, now, now, public, id, generation, recovered, recovered); err != nil {
 		return false, err
 	}
 	if reset {
@@ -701,8 +709,11 @@ drift = 0, drift_files = '', fw_target = '', fw_state = '', fw_message = '', fw_
 WHERE mac = ?`, d.MAC); err != nil {
 			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO events (ts, kind, mac, message) VALUES (?, 'management_reset', ?, ?)`,
-			now, d.MAC, fmt.Sprintf("AP management reset (generation %d); awaiting adoption", generation)); err != nil {
+		message := fmt.Sprintf("AP management reset (generation %d); awaiting adoption", generation)
+		if recovered {
+			message = "AP enrollment recovered with the original key; configuration queued for redelivery"
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO events (ts, kind, mac, message) VALUES (?, 'management_reset', ?, ?)`, now, d.MAC, message); err != nil {
 			return false, err
 		}
 	}
@@ -753,14 +764,15 @@ func (s *Store) EnrollmentCredentials(ctx context.Context, mac string) (public, 
 }
 
 // ClaimManagementKey returns the deployment key only for an approved enrollment.
-func (s *Store) ClaimManagementKey(ctx context.Context, mac, id string) (string, error) {
+func (s *Store) ClaimManagementKey(ctx context.Context, mac, public, id string) (string, int64, error) {
 	var key string
-	err := s.read().QueryRowContext(ctx, `SELECT settings.value FROM devices JOIN settings ON settings.key = ?
-WHERE mac = ? AND enrollment_id = ? AND state = 'adopted'`, SettingManagementKey, mac, id).Scan(&key)
+	var generation int64
+	err := s.read().QueryRowContext(ctx, `SELECT settings.value, reset_generation FROM devices JOIN settings ON settings.key = ?
+WHERE mac = ? AND enrollment_public = ? AND enrollment_id = ? AND state = 'adopted'`, SettingManagementKey, mac, public, id).Scan(&key, &generation)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", 0, nil
 	}
-	return key, err
+	return key, generation, err
 }
 
 // deviceColumns keeps SELECT lists and Scan order in one place.

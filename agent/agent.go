@@ -1045,7 +1045,7 @@ func (a *Agent) Step(ctx context.Context) error {
 		return err
 	}
 
-	if a.state.ManagementKey == "" && (a.state.EnrollmentID != "" || len(a.trustedController) == 0 && a.Config.Secret == "") {
+	if a.state.ManagementKey == "" && (a.state.EnrollmentID != "" || a.Config.Secret == "") {
 		if err := a.pollUnboundControllers(ctx); err != nil {
 			a.rt.LastHelloOK = false
 			a.rt.LastHelloError = err.Error()

@@ -370,6 +370,7 @@ func systemUptime(root string) int64 {
 // AP actually applied", which the controller can only ever learn second hand.
 type State struct {
 	EnrollmentID         string `json:"enrollment_id,omitempty"`
+	RecoverEnrollment    bool   `json:"recover_enrollment,omitempty"`
 	ResetGeneration      int64  `json:"reset_generation,omitempty"`
 	ManagementKey        string `json:"management_key,omitempty"`
 	ManagementTrafficKey string `json:"management_traffic_key,omitempty"`

@@ -63,7 +63,8 @@ func (s *Server) handleEnrollment(w http.ResponseWriter, r *http.Request) {
 	}
 	public := r.Header.Get(secret.EnrollmentPublicHeader)
 	if (info.PublicKey != "" && info.PublicKey != public) ||
-		info.ResetGeneration < 0 || (info.ResetGeneration != 0 && info.EnrollmentID == "") {
+		info.ResetGeneration < 0 || (info.ResetGeneration != 0 && info.EnrollmentID == "") ||
+		(info.RecoverEnrollment && (info.EnrollmentID == "" || info.ResetGeneration != 0)) {
 		writeError(w, http.StatusBadRequest, errors.New("invalid enrollment metadata"))
 		return
 	}
@@ -80,7 +81,7 @@ func (s *Server) handleEnrollment(w http.ResponseWriter, r *http.Request) {
 	ok, err = s.Store.RegisterEnrollment(r.Context(), store.Device{
 		MAC: mac, Model: info.Model, Firmware: info.Firmware, AgentVersion: info.AgentVersion,
 		Hostname: info.Hostname, IP: clientIP(r),
-	}, public, info.EnrollmentID, info.ResetGeneration)
+	}, public, info.EnrollmentID, info.ResetGeneration, info.RecoverEnrollment)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -94,7 +95,7 @@ func (s *Server) handleEnrollment(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	managementKey, err := s.Store.ClaimManagementKey(r.Context(), mac, info.EnrollmentID)
+	managementKey, generation, err := s.Store.ClaimManagementKey(r.Context(), mac, public, info.EnrollmentID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -103,7 +104,7 @@ func (s *Server) handleEnrollment(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	payload, err := json.Marshal(proto.ManagementClaim{ACID: s.ACID, SigningKey: s.Key.PublicHex(), Credential: managementKey})
+	payload, err := json.Marshal(proto.ManagementClaim{ACID: s.ACID, SigningKey: s.Key.PublicHex(), Credential: managementKey, ResetGeneration: generation})
 	if err == nil {
 		payload, err = secret.SealDevicePackage(key, cred.challenge, payload)
 	}

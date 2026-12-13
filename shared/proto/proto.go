@@ -46,18 +46,19 @@ const DiscoverPort = 29820
 // Discover advertises an unbound AP, or locates a previously bound AC.
 // Enrollment uses the same metadata in an authenticated HTTP request.
 type Discover struct {
-	Type            string `json:"type"`
-	V               int    `json:"v"`
-	MAC             string `json:"mac"`
-	Model           string `json:"model"`
-	Firmware        string `json:"firmware"`
-	Hostname        string `json:"hostname"`
-	APIP            string `json:"ap_ip,omitempty"`
-	AgentVersion    string `json:"agent_version,omitempty"`
-	PublicKey       string `json:"public_key,omitempty"`
-	ACID            string `json:"ac_id,omitempty"` // AC_LOOKUP only
-	EnrollmentID    string `json:"enrollment_id,omitempty"`
-	ResetGeneration int64  `json:"reset_generation,omitempty"` // authenticated enrollment only
+	Type              string `json:"type"`
+	V                 int    `json:"v"`
+	MAC               string `json:"mac"`
+	Model             string `json:"model"`
+	Firmware          string `json:"firmware"`
+	Hostname          string `json:"hostname"`
+	APIP              string `json:"ap_ip,omitempty"`
+	AgentVersion      string `json:"agent_version,omitempty"`
+	PublicKey         string `json:"public_key,omitempty"`
+	ACID              string `json:"ac_id,omitempty"` // AC_LOOKUP only
+	EnrollmentID      string `json:"enrollment_id,omitempty"`
+	ResetGeneration   int64  `json:"reset_generation,omitempty"`   // authenticated enrollment only
+	RecoverEnrollment bool   `json:"recover_enrollment,omitempty"` // local state lost, original key retained
 }
 
 // Offer is the controller's reply: where to register, and which controller it is.
