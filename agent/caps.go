@@ -38,11 +38,12 @@ type capsCollector struct {
 	// now is overridable for tests.
 	now func() time.Time
 
-	mu     sync.Mutex
-	caps   *proto.WifiCaps
-	at     time.Time
-	known  bool
-	probes int
+	mu         sync.Mutex
+	caps       *proto.WifiCaps
+	at         time.Time
+	known      bool
+	probes     int
+	generation uint64
 }
 
 func newCapsCollector(r Runner, log *slog.Logger) *capsCollector {
@@ -58,23 +59,30 @@ func (c *capsCollector) Collect(ctx context.Context) *proto.WifiCaps {
 	}
 	now := c.now()
 
-	c.mu.Lock()
-	if c.known && now.Sub(c.at) < capsCacheTTL {
-		caps := c.caps
+	for {
+		c.mu.Lock()
+		if c.known && now.Sub(c.at) < capsCacheTTL {
+			caps := c.caps
+			c.mu.Unlock()
+			return caps
+		}
+		generation := c.generation
+		c.mu.Unlock()
+
+		caps := c.probe(ctx)
+
+		c.mu.Lock()
+		if generation != c.generation {
+			c.mu.Unlock()
+			continue
+		}
+		c.caps = caps
+		c.at = now
+		c.known = true
+		c.probes++
 		c.mu.Unlock()
 		return caps
 	}
-	c.mu.Unlock()
-
-	caps := c.probe(ctx)
-
-	c.mu.Lock()
-	c.caps = caps
-	c.at = now
-	c.known = true
-	c.probes++
-	c.mu.Unlock()
-	return caps
 }
 
 // Invalidate drops the cached probe after a configuration apply may have
@@ -84,6 +92,7 @@ func (c *capsCollector) Invalidate() {
 		return
 	}
 	c.mu.Lock()
+	c.generation++
 	c.known = false
 	c.mu.Unlock()
 }

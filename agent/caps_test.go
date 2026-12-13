@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/naoki66/ac-controller/shared/proto"
 )
 
 // capsRunner impersonates the two ubus listings the probe uses.
@@ -20,6 +22,36 @@ type capsRunner struct {
 	methodErr map[string]bool
 	wireless  string
 	calls     int
+}
+
+type blockingCapsRunner struct {
+	mu      sync.Mutex
+	list    string
+	started chan struct{}
+	release chan struct{}
+	block   sync.Once
+	lists   int
+}
+
+func (r *blockingCapsRunner) Run(_ context.Context, name string, args ...string) (string, error) {
+	if name == "ubus" && len(args) == 1 && args[0] == "list" {
+		r.mu.Lock()
+		list := r.list
+		r.lists++
+		r.mu.Unlock()
+		r.block.Do(func() {
+			close(r.started)
+			<-r.release
+		})
+		return list, nil
+	}
+	if name == "ubus" && len(args) == 3 && args[0] == "-v" && args[1] == "list" {
+		return fullMethods, nil
+	}
+	if name == "ubus" && len(args) == 3 && args[0] == "call" && args[1] == "network.wireless" && args[2] == "status" {
+		return `{}`, nil
+	}
+	return "", errors.New("unexpected command")
 }
 
 func (r *capsRunner) Run(_ context.Context, name string, args ...string) (string, error) {
@@ -103,6 +135,38 @@ func TestCapsInvalidateReprobesAfterApply(t *testing.T) {
 
 	if caps := c.Collect(context.Background()); caps == nil || caps.BSS != 2 {
 		t.Fatalf("caps after invalidation = %+v, want two BSS", caps)
+	}
+}
+
+func TestCapsCollectDiscardsProbeInvalidatedWhileRunning(t *testing.T) {
+	runner := &blockingCapsRunner{
+		list:    "hostapd.phy0-ap0\n",
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	c := newCapsCollector(runner, testLog())
+
+	result := make(chan *proto.WifiCaps, 1)
+	go func() {
+		result <- c.Collect(context.Background())
+	}()
+
+	<-runner.started
+	runner.mu.Lock()
+	runner.list = "hostapd.phy0-ap0\nhostapd.phy0-ap1\n"
+	runner.mu.Unlock()
+	c.Invalidate()
+	close(runner.release)
+
+	caps := <-result
+	if caps == nil || caps.BSS != 2 {
+		t.Fatalf("caps after concurrent invalidation = %+v, want two BSS", caps)
+	}
+	runner.mu.Lock()
+	lists := runner.lists
+	runner.mu.Unlock()
+	if lists != 2 {
+		t.Fatalf("hostapd object lists = %d, want stale probe discarded and retried once", lists)
 	}
 }
 
